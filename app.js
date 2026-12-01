@@ -169,6 +169,46 @@ function getBirthYear(birthDateStr) {
   return yr >= 1850 && yr <= 2100 ? yr : null;
 }
 
+function getPassedDateRaw(member) {
+  if (!member) return "";
+  return String(
+    member.PassedDate ??
+    member.DeathDate ??
+    member.DateOfDeath ??
+    member.Passed ??
+    ""
+  ).trim();
+}
+
+function formatPassedDate(member) {
+  const raw = getPassedDateRaw(member);
+  if (!raw) return "";
+  if (/^\d{4}$/.test(raw)) return raw;
+  const formatted = formatBirthDate(raw);
+  const md = formatMonthDay(formatted);
+  const yr = getBirthYear(formatted);
+  if (md && yr) return `${md}, ${yr}`;
+  return md || formatted || raw;
+}
+
+function isDeceased(member) {
+  if (!member) return false;
+  const flag = String(
+    member.IsDeceased ??
+    member.Deceased ??
+    member.Status ??
+    ""
+  ).trim().toLowerCase();
+  return (
+    flag === "true" ||
+    flag === "yes" ||
+    flag === "1" ||
+    flag === "deceased" ||
+    flag === "passed" ||
+    Boolean(getPassedDateRaw(member))
+  );
+}
+
 function hasValidName(member) {
   if (!member) return false;
   return Boolean(String(member.FullName || "").trim() || String(member.Nickname || "").trim());
@@ -217,7 +257,9 @@ async function fetchMembers() {
         MemberID: String(m.MemberID).trim(),
         FullName: String(m.FullName || m.Nickname || "").trim(),
         Nickname: String(m.Nickname || "").trim(),
-        BirthDate: formatBirthDate(m.BirthDate)
+        BirthDate: formatBirthDate(m.BirthDate),
+        PassedDate: getPassedDateRaw(m),
+        MemorialNote: String(m.MemorialNote || m.Tribute || "").trim()
       }));
 
     if (viewerId && !allMembers.some(m => m.MemberID === viewerId)) {
@@ -244,7 +286,7 @@ async function fetchMembers() {
 }
 
 // ==========================================
-// 3. TREE RENDERING ENGINE (WITH BIRTH ORDER & BRANCH COLORING)
+// 3. TREE RENDERING ENGINE (WITH BIRTH ORDER, BRANCH COLORING & MEMORIAL SUPPORT)
 // ==========================================
 function parseBirthDateValue(dateStr) {
   const clean = formatBirthDate(dateStr);
@@ -340,20 +382,24 @@ function getBirthOrderBadge(orderInfo) {
 function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const initials = getInitials(m.FullName);
   const avatar = m.PhotoURL
-    ? `<img src="${m.PhotoURL}" class="avatar" alt="${m.FullName}" />`
-    : `<div class="avatar">${initials}</div>`;
-  const isMe = m.MemberID === viewerId;
+    ? `<img src="${escapeHtml(m.PhotoURL)}" class="avatar" alt="${escapeHtml(m.FullName)}" />`
+    : `<div class="avatar">${escapeHtml(initials)}</div>`;
+  const deceased = isDeceased(m);
+  const isMe = !deceased && m.MemberID === viewerId;
   const orderBadge = getBirthOrderBadge(birthOrderInfo);
   const safeId = String(m.MemberID).replace(/'/g, "\\'");
   const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
+  const deceasedAttr = deceased ? `data-deceased="true"` : "";
+  const passedLabel = deceased ? (formatPassedDate(m) || "Passed") : "";
 
   return `
-    <div class="member-card ${isMe ? 'is-me' : ''}" id="node-${m.MemberID}" data-member-id="${m.MemberID}" ${toneAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
+    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
       ${orderBadge}
       ${isMe ? '<span class="me-badge">You</span>' : ''}
       ${avatar}
-      <div class="card-name">${m.FullName}</div>
-      ${m.Nickname ? `<div class="card-nickname">${m.Nickname}</div>` : ''}
+      <div class="card-name">${escapeHtml(m.FullName)}</div>
+      ${m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : ''}
+      ${deceased ? `<div class="memorial-chip">🕊️ ${escapeHtml(passedLabel)}</div>` : ''}
     </div>
   `;
 }
@@ -394,7 +440,7 @@ function showWelcomeBanner(member) {
 
   banner.innerHTML = `
     <div>
-      <strong>Welcome to ${CONFIG.FAMILY_NAME}, ${displayName}!</strong>
+      <strong>Welcome to ${escapeHtml(CONFIG.FAMILY_NAME)}, ${escapeHtml(displayName)}!</strong>
       Browse the tree to explore your family and clan members—tap any card to view profiles, hobbies, sports, and connections.
     </div>
     <button type="button" onclick="dismissWelcomeBanner()" style="background:transparent;border:none;font-size:1.15rem;cursor:pointer;color:inherit;padding:2px 6px;" aria-label="Dismiss welcome message">×</button>
@@ -442,16 +488,16 @@ function generateDidYouKnow() {
   const formatSentence = (personA, personB, match, isViewer) => {
     const relLabel = isViewer ? getRelationshipLabel(personA, personB) : "";
     const prefix = isViewer
-      ? `<strong>Did you know?</strong> You and ${relLabel ? `your ${relLabel}, ` : ""}<strong>${personB.FullName}</strong>`
-      : `<strong>Did you know?</strong> <strong>${personA.FullName}</strong> and <strong>${personB.FullName}</strong>`;
+      ? `<strong>Did you know?</strong> You and ${relLabel ? `your ${relLabel}, ` : ""}<strong>${escapeHtml(personB.FullName)}</strong>`
+      : `<strong>Did you know?</strong> <strong>${escapeHtml(personA.FullName)}</strong> and <strong>${escapeHtml(personB.FullName)}</strong>`;
 
     let action = "";
-    if (match.type === "sport") action = `both play <strong>${match.val}</strong>!`;
-    if (match.type === "hobby") action = `both enjoy <strong>${match.val}</strong>!`;
-    if (match.type === "occupation") action = `are both in <strong>${match.val}</strong>!`;
-    if (match.type === "city") action = `both live in <strong>${match.val}</strong>!`;
+    if (match.type === "sport") action = `both play <strong>${escapeHtml(match.val)}</strong>!`;
+    if (match.type === "hobby") action = `both enjoy <strong>${escapeHtml(match.val)}</strong>!`;
+    if (match.type === "occupation") action = `are both in <strong>${escapeHtml(match.val)}</strong>!`;
+    if (match.type === "city") action = `both live in <strong>${escapeHtml(match.val)}</strong>!`;
 
-    return `${prefix} ${action} <span class="dyk-link" onclick="focusMember('${personB.MemberID}')">View ${personB.Nickname || personB.FullName}'s Profile →</span>`;
+    return `${prefix} ${action} <span class="dyk-link" onclick="focusMember('${escapeHtml(personB.MemberID)}')">View ${escapeHtml(personB.Nickname || personB.FullName)}'s Profile →</span>`;
   };
 
   const sourceList = me ? [me] : allMembers;
@@ -533,7 +579,7 @@ function renderViewerStatus() {
   if (me) {
     const label = me.Nickname || me.FullName;
     bar.innerHTML = `
-      <span><strong>${label}</strong></span>
+      <span><strong>${escapeHtml(label)}</strong></span>
       <button type="button" onclick="logoutViewer()" style="background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:2px 7px;font-size:0.72rem;font-weight:600;">Logout</button>
     `;
   } else {
@@ -552,6 +598,7 @@ function findMatchingMembers(query) {
   const q = (query || "").trim().toLowerCase();
   if (!q) return [];
   return allMembers.filter(m => {
+    if (isDeceased(m)) return false;
     const nick = (m.Nickname || "").trim().toLowerCase();
     const full = (m.FullName || "").trim().toLowerCase();
     const email = (m.Email || "").trim().toLowerCase();
@@ -560,10 +607,11 @@ function findMatchingMembers(query) {
 }
 
 function openLoginModal(prefillMember = null) {
-  selectedLoginMemberId = prefillMember ? prefillMember.MemberID : "";
-  const prefillValue = prefillMember ? (prefillMember.Nickname || prefillMember.FullName || "") : "";
-  const savedPin = prefillMember ? getMemberPin(prefillMember) : "";
-  const pinRequired = prefillMember ? Boolean(prefillMember.HasPIN || savedPin) : false;
+  const usablePrefill = prefillMember && !isDeceased(prefillMember) ? prefillMember : null;
+  selectedLoginMemberId = usablePrefill ? usablePrefill.MemberID : "";
+  const prefillValue = usablePrefill ? (usablePrefill.Nickname || usablePrefill.FullName || "") : "";
+  const savedPin = usablePrefill ? getMemberPin(usablePrefill) : "";
+  const pinRequired = usablePrefill ? Boolean(usablePrefill.HasPIN || savedPin) : false;
 
   document.getElementById("profile-drawer-content").innerHTML = `
     <button type="button" class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
@@ -599,14 +647,14 @@ function openLoginModal(prefillMember = null) {
       </div>
 
       <div id="login-status-note" style="color:var(--muted);font-size:0.8rem;margin-bottom:8px;min-height:16px;">
-        ${prefillMember ? (pinRequired ? "PIN required for this profile." : "No PIN set—sign in directly or add a PIN.") : ""}
+        ${usablePrefill ? (pinRequired ? "PIN required for this profile." : "No PIN set—sign in directly or add a PIN.") : ""}
       </div>
       <div id="login-error" style="color:#dc2626;font-size:0.82rem;margin-bottom:8px;min-height:18px;"></div>
       <button type="submit" id="login-submit-btn" class="btn-primary full-width">Continue to Tree</button>
     </form>
   `;
   document.getElementById("profile-overlay").style.display = "flex";
-  if (!prefillMember) {
+  if (!usablePrefill) {
     setTimeout(() => {
       const inp = document.getElementById("LoginLookup");
       if (inp) inp.focus();
@@ -631,6 +679,7 @@ function onLoginLookupInput(val) {
   }
 
   const exactMatches = allMembers.filter(m => {
+    if (isDeceased(m)) return false;
     const nick = (m.Nickname || "").trim().toLowerCase();
     const full = (m.FullName || "").trim().toLowerCase();
     const email = (m.Email || "").trim().toLowerCase();
@@ -640,7 +689,7 @@ function onLoginLookupInput(val) {
   const matches = exactMatches.length ? exactMatches : findMatchingMembers(q).slice(0, 5);
   if (!matches.length) {
     box.style.display = "none";
-    if (noteEl) noteEl.textContent = "No matching profile found yet—check spelling or ask a relative.";
+    if (noteEl) noteEl.textContent = "No matching living profile found yet—check spelling or ask a relative.";
     return;
   }
 
@@ -658,7 +707,7 @@ function onLoginLookupInput(val) {
         style="display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:var(--surface);color:var(--ink);border:none;border-bottom:1px solid var(--border);padding:8px 10px;font-size:0.84rem;"
         onclick="selectLoginCandidate('${m.MemberID}', true)"
       >
-        <span><strong>${m.FullName}</strong>${sub ? ` <span style="color:var(--muted);">(${sub})</span>` : ""}</span>
+        <span><strong>${escapeHtml(m.FullName)}</strong>${sub ? ` <span style="color:var(--muted);">(${escapeHtml(sub)})</span>` : ""}</span>
         <span style="color:var(--primary);font-weight:600;">Pick</span>
       </button>
     `;
@@ -668,7 +717,7 @@ function onLoginLookupInput(val) {
 
 function selectLoginCandidate(memberId, fillInput = true) {
   const m = allMembers.find(x => x.MemberID === memberId);
-  if (!m) return;
+  if (!m || isDeceased(m)) return;
   selectedLoginMemberId = m.MemberID;
 
   const input = document.getElementById("LoginLookup");
@@ -718,6 +767,7 @@ async function submitLogin(e) {
   if (!candidate) {
     const qLower = query.toLowerCase();
     const exact = allMembers.filter(m => {
+      if (isDeceased(m)) return false;
       const nick = (m.Nickname || "").trim().toLowerCase();
       const full = (m.FullName || "").trim().toLowerCase();
       const email = (m.Email || "").trim().toLowerCase();
@@ -942,17 +992,19 @@ function openProfile(memberId) {
   const m = allMembers.find(x => x.MemberID === memberId);
   if (!m) return;
 
+  const deceased = isDeceased(m);
+  const passedFormatted = deceased ? formatPassedDate(m) : "";
   const initials = getInitials(m.FullName);
   const avatar = m.PhotoURL
-    ? `<img src="${m.PhotoURL}" class="profile-avatar" alt="${m.FullName}" />`
-    : `<div class="profile-avatar">${initials}</div>`;
+    ? `<img src="${escapeHtml(m.PhotoURL)}" class="profile-avatar ${deceased ? 'deceased-avatar' : ''}" alt="${escapeHtml(m.FullName)}" />`
+    : `<div class="profile-avatar ${deceased ? 'deceased-avatar' : ''}">${escapeHtml(initials)}</div>`;
 
   let socials = {};
   try { socials = JSON.parse(m.Socials || "{}"); } catch (e) {}
 
   const hobbies = (m.Hobbies || "").split(",").map(s => s.trim()).filter(Boolean);
   const sports = (m.Sports || "").split(",").map(s => s.trim()).filter(Boolean);
-  const isMe = m.MemberID === viewerId;
+  const isMe = !deceased && m.MemberID === viewerId;
   const bdayMonthDay = formatMonthDay(m.BirthDate);
 
   let html = `
@@ -960,46 +1012,50 @@ function openProfile(memberId) {
     <div class="profile-header">
       ${avatar}
       <div class="profile-title">
-        <h2>${m.FullName}</h2>
-        ${m.Nickname ? `<div class="profile-sub">${m.Nickname}</div>` : ''}
+        <h2>${escapeHtml(m.FullName)}</h2>
+        ${m.Nickname ? `<div class="profile-sub">${escapeHtml(m.Nickname)}</div>` : ''}
+        ${deceased ? `<div class="profile-memorial-badge">🕊️ In Loving Memory${passedFormatted ? ` • ${escapeHtml(passedFormatted)}` : ''}</div>` : ''}
         <div class="profile-meta">
-          ${m.Occupation || ''}
-          ${bdayMonthDay ? `<br/>🎂 ${bdayMonthDay}` : ''}
-          ${m.City ? `<br/>📍 ${m.City}` : ''}
+          ${m.Occupation ? `${escapeHtml(m.Occupation)}` : ''}
+          ${bdayMonthDay ? `<br/>🎂 Born: ${escapeHtml(bdayMonthDay)}` : ''}
+          ${deceased && passedFormatted ? `<br/>🕊️ Passed: ${escapeHtml(passedFormatted)}` : ''}
+          ${m.City ? `<br/>📍 ${escapeHtml(m.City)}` : ''}
         </div>
       </div>
     </div>
 
+    ${deceased && m.MemorialNote ? `<div class="profile-tribute">${escapeHtml(m.MemorialNote)}</div>` : ''}
+
     <div class="action-row">
-      ${m.Phone ? `<a href="tel:${m.Phone}" class="action-pill">📞 Call</a><a href="sms:${m.Phone}" class="action-pill">💬 SMS</a>` : ''}
-      ${m.Email ? `<a href="mailto:${m.Email}" class="action-pill">✉️ Email</a>` : ''}
-      ${isMe ? `<button class="action-pill" onclick="openEditForm('${m.MemberID}')">✏️ Edit Profile</button>` : ''}
+      ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
+      ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
+      ${isMe ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
       ${
         isMe
           ? `
             <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
             <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
           `
-          : `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${m.MemberID}'))">👤 This is me</button>`
+          : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
       }
     </div>
   `;
 
   if (hobbies.length) {
-    html += `<div class="section-label">Hobbies</div><div class="tag-list">${hobbies.map(h => `<span class="tag">${h}</span>`).join("")}</div>`;
+    html += `<div class="section-label">Hobbies</div><div class="tag-list">${hobbies.map(h => `<span class="tag">${escapeHtml(h)}</span>`).join("")}</div>`;
   }
   if (sports.length) {
-    html += `<div class="section-label">Sports</div><div class="tag-list">${sports.map(s => `<span class="tag">${s}</span>`).join("")}</div>`;
+    html += `<div class="section-label">Sports</div><div class="tag-list">${sports.map(s => `<span class="tag">${escapeHtml(s)}</span>`).join("")}</div>`;
   }
   if (socials.fb || socials.ig) {
     html += `<div class="section-label">Social Profiles</div><div class="action-row">`;
     if (socials.fb) {
       const fbUrl = socials.fb.startsWith("http") ? socials.fb : `https://facebook.com/${socials.fb.replace(/^@/, "")}`;
-      html += `<a href="${fbUrl}" target="_blank" class="action-pill">Facebook: ${socials.fb}</a>`;
+      html += `<a href="${escapeHtml(fbUrl)}" target="_blank" rel="noopener noreferrer" class="action-pill">Facebook: ${escapeHtml(socials.fb)}</a>`;
     }
     if (socials.ig) {
       const igUrl = socials.ig.startsWith("http") ? socials.ig : `https://instagram.com/${socials.ig.replace(/^@/, "")}`;
-      html += `<a href="${igUrl}" target="_blank" class="action-pill">Instagram: ${socials.ig}</a>`;
+      html += `<a href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer" class="action-pill">Instagram: ${escapeHtml(socials.ig)}</a>`;
     }
     html += `</div>`;
   }
@@ -1140,12 +1196,17 @@ function openJoinForm() {
   if (form) form.reset();
   document.getElementById("EditMemberID").value = "";
   document.getElementById("form-heading").textContent = "Join the Family Tree";
-  document.getElementById("form-sub").textContent = "Add yourself step by step. Sensitive details and PIN are optional.";
+  document.getElementById("form-sub").textContent = "Add yourself or a relative step by step. Sensitive details and PIN are optional.";
   document.getElementById("photo-label").textContent = "Profile Photo (Optional)";
   document.getElementById("submit-btn").textContent = "✓ Save to Family Tree";
   document.getElementById("role-toggle-wrap").style.display = "grid";
   document.getElementById("relation-group").style.display = "block";
   document.getElementById("RelatedToID").required = false;
+
+  const passedField = document.getElementById("PassedDate");
+  if (passedField) passedField.value = "";
+  const tributeField = document.getElementById("MemorialNote");
+  if (tributeField) tributeField.value = "";
 
   const pinGroup = document.getElementById("pin-group");
   const pinInput = document.getElementById("MemberPin");
@@ -1175,7 +1236,7 @@ function openEditForm(memberId) {
 
   document.getElementById("EditMemberID").value = m.MemberID;
   document.getElementById("form-heading").textContent = `Edit Profile: ${m.FullName}`;
-  document.getElementById("form-sub").textContent = "Update your details step by step. Optional fields can be left blank.";
+  document.getElementById("form-sub").textContent = "Update details step by step. Optional fields can be left blank.";
   document.getElementById("photo-label").textContent = "Change Photo (Optional)";
   document.getElementById("submit-btn").textContent = "✓ Save Changes";
 
@@ -1209,6 +1270,11 @@ function openEditForm(memberId) {
   document.getElementById("Phone").value = m.Phone || "";
   document.getElementById("City").value = m.City || "";
   document.getElementById("Email").value = m.Email || "";
+
+  const passedField = document.getElementById("PassedDate");
+  if (passedField) passedField.value = formatBirthDate(getPassedDateRaw(m));
+  const tributeField = document.getElementById("MemorialNote");
+  if (tributeField) tributeField.value = m.MemorialNote || "";
 
   const pinGroup = document.getElementById("pin-group");
   const pinField = document.getElementById("MemberPin");
@@ -1346,6 +1412,11 @@ async function submitMember(e) {
     const photoUrl = fileInput.files && fileInput.files[0] ? await uploadToCloudinary(fileInput.files[0]) : "";
     const existingMember = isEdit ? allMembers.find(x => x.MemberID === editId) : null;
     const lineageInput = document.getElementById("LineageBranch");
+    const passedInput = document.getElementById("PassedDate");
+    const tributeInput = document.getElementById("MemorialNote");
+    const passedRaw = passedInput ? passedInput.value.trim() : "";
+    const passedFormatted = passedRaw ? formatBirthDate(passedRaw) : "";
+    const memberIsDeceased = Boolean(passedFormatted || (existingMember && isDeceased(existingMember) && !passedInput));
 
     const payload = {
       action: isEdit ? "update" : "create",
@@ -1359,6 +1430,9 @@ async function submitMember(e) {
       Nickname: nickname,
       Gender: document.getElementById("Gender").value,
       BirthDate: formatBirthDate(document.getElementById("BirthDate").value),
+      PassedDate: passedFormatted,
+      IsDeceased: memberIsDeceased,
+      MemorialNote: tributeInput ? tributeInput.value.trim() : "",
       PhotoURL: photoUrl,
       Occupation: document.getElementById("Occupation").value.trim(),
       Hobbies: document.getElementById("Hobbies").value.trim(),
@@ -1380,14 +1454,14 @@ async function submitMember(e) {
     const result = await res.json();
 
     if (result.status === "success" || result.ok) {
-      if (!isEdit) {
+      if (!isEdit && !memberIsDeceased) {
         viewerId = result.memberId;
         localStorage.setItem("family_tree_me_id", viewerId);
         if (enteredPin) {
           viewerPin = enteredPin;
           sessionStorage.setItem("family_tree_me_pin", viewerPin);
         }
-      } else if (enteredPin) {
+      } else if (isEdit && enteredPin) {
         viewerPin = enteredPin;
         sessionStorage.setItem("family_tree_me_pin", viewerPin);
       }
@@ -1434,7 +1508,10 @@ function handleSearch(query) {
   );
 
   box.innerHTML = matches.length
-    ? matches.map(m => `<div class="search-item" onclick="selectSearch('${m.MemberID}')"><strong>${m.FullName}</strong> ${m.Nickname ? `(${m.Nickname})` : ''} <span style="color:var(--muted); font-size:0.75rem;">${m.Occupation || ''}</span></div>`).join("")
+    ? matches.map(m => {
+        const deceasedTag = isDeceased(m) ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ Passed</span>` : "";
+        return `<div class="search-item" onclick="selectSearch('${m.MemberID}')"><strong>${escapeHtml(m.FullName)}</strong> ${m.Nickname ? `(${escapeHtml(m.Nickname)})` : ''}${deceasedTag} <span style="color:var(--muted); font-size:0.75rem;">${escapeHtml(m.Occupation || '')}</span></div>`;
+      }).join("")
     : `<div class="search-item" style="color:var(--muted);">No matches found</div>`;
   box.style.display = "block";
 }
@@ -1710,14 +1787,14 @@ function getSiblingAgeGapQuestions() {
 function getTrickyViewerQuestions() {
   const me = allMembers.find(m => m.MemberID === viewerId);
   const currentYear = new Date().getFullYear();
-  const myAge = me ? calculateAgeYears(me.BirthDate) : null;
+  const myAge = me && !isDeceased(me) ? calculateAgeYears(me.BirthDate) : null;
   const meLabel = me ? (me.Nickname || me.FullName) : "you";
 
   const questions = [];
   const seenIds = new Set();
 
   const pushAgeQuestion = (person, relTitle, promptText) => {
-    if (!person || !person.MemberID) return;
+    if (!person || !person.MemberID || isDeceased(person)) return;
     const age = calculateAgeYears(person.BirthDate);
     if (age === null) return;
     const qid = `tricky-age-${person.MemberID}-${relTitle}`;
@@ -1744,6 +1821,7 @@ function getTrickyViewerQuestions() {
     const agePrefix = myAge !== null ? `If you are ${myAge} years old, ` : "";
 
     getParentsOf(me).forEach(parent => {
+      if (isDeceased(parent)) return;
       const gender = String(parent.Gender || "").toLowerCase();
       const relWord = gender === "female" ? "mother" : gender === "male" ? "father" : "parent";
       const display = parent.Nickname ? `${parent.FullName} (${parent.Nickname})` : parent.FullName;
@@ -1755,6 +1833,7 @@ function getTrickyViewerQuestions() {
     });
 
     getAuntsAndUnclesOf(me).forEach(rel => {
+      if (isDeceased(rel)) return;
       const gender = String(rel.Gender || "").toLowerCase();
       const relWord = gender === "female" ? "tita" : gender === "male" ? "tito" : "tito / tita";
       const display = rel.Nickname ? `${rel.FullName} (${rel.Nickname})` : rel.FullName;
@@ -1768,6 +1847,7 @@ function getTrickyViewerQuestions() {
     const parents = getParentsOf(me);
     parents.forEach(p => {
       getParentsOf(p).forEach(gp => {
+        if (isDeceased(gp)) return;
         const gender = String(gp.Gender || "").toLowerCase();
         const relWord = gender === "female" ? "lola" : gender === "male" ? "lolo" : "grandparent";
         const display = gp.Nickname ? `${gp.FullName} (${gp.Nickname})` : gp.FullName;
@@ -1799,7 +1879,7 @@ function getTrickyViewerQuestions() {
     seenIds.add(qid);
 
     const display = person.Nickname ? `${person.FullName} (${person.Nickname})` : person.FullName;
-    const currentAge = calculateAgeYears(person.BirthDate);
+    const currentAge = !isDeceased(person) ? calculateAgeYears(person.BirthDate) : null;
     const options = buildYearOptions(birthYr);
 
     questions.push({
@@ -1809,7 +1889,7 @@ function getTrickyViewerQuestions() {
       birthYear: birthYr,
       options,
       title: "🎮 Birth Year Puzzle",
-      prompt: `If the year today is ${currentYear}, what year was your ${relLabel} (${display}) born?`,
+      prompt: `What year was ${relLabel} (${display}) born?`,
       hints: [
         `<strong>Person:</strong> ${escapeHtml(display)}`,
         formatMonthDay(person.BirthDate) ? `<strong>Birthday:</strong> ${escapeHtml(formatMonthDay(person.BirthDate))}` : "",
