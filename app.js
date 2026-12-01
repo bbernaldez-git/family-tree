@@ -11,6 +11,7 @@ const CONFIG = {
 const THEME_STORAGE_KEY = "family_tree_theme";
 const BRANCH_TONE_COUNT = 6;
 const TOTAL_FORM_STEPS = 3;
+const MAX_GAME_ROUNDS = 10;
 
 let allMembers = [];
 let selectedRole = "Descendant";
@@ -24,10 +25,12 @@ let gameState = {
   score: 0,
   streak: 0,
   round: 0,
+  maxRounds: MAX_GAME_ROUNDS,
+  sessionPool: [],
+  usedQuestionIds: new Set(),
   currentTarget: null,
   options: [],
-  answered: false,
-  recentIds: []
+  answered: false
 };
 
 // ==========================================
@@ -343,7 +346,6 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const orderBadge = getBirthOrderBadge(birthOrderInfo);
   const safeId = String(m.MemberID).replace(/'/g, "\\'");
   const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
-  const bdayMonthDay = formatMonthDay(m.BirthDate);
 
   return `
     <div class="member-card ${isMe ? 'is-me' : ''}" id="node-${m.MemberID}" data-member-id="${m.MemberID}" ${toneAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
@@ -352,7 +354,6 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
       ${avatar}
       <div class="card-name">${m.FullName}</div>
       ${m.Nickname ? `<div class="card-nickname">${m.Nickname}</div>` : ''}
-      ${bdayMonthDay ? `<div class="card-nickname">🎂 ${bdayMonthDay}</div>` : ''}
     </div>
   `;
 }
@@ -1472,7 +1473,7 @@ function closeOverlay(e, id) {
 }
 
 // ==========================================
-// 8. FAMILY TRIVIA GAME (CLUES, AGE, BIRTH YEAR, CHILDREN COUNT & BIRTH ORDER)
+// 8. FAMILY TRIVIA GAME (10 NON-REPEATING RANDOM QUESTIONS)
 // ==========================================
 function getBirthMonthName(birthDateStr) {
   const clean = formatBirthDate(birthDateStr);
@@ -1663,6 +1664,49 @@ function getBirthOrderQuestions() {
   return questions;
 }
 
+function getSiblingAgeGapQuestions() {
+  const questions = [];
+  const seenParentGroups = new Set();
+
+  allMembers.forEach(parent => {
+    if (parent.Role === "Spouse") return;
+    const spouses = getSpousesOf(parent);
+    const groupKey = [parent.MemberID, ...spouses.map(s => s.MemberID)].sort().join("|");
+    if (seenParentGroups.has(groupKey)) return;
+    seenParentGroups.add(groupKey);
+
+    const siblings = getDirectChildrenOf(parent).filter(s => getBirthYear(s.BirthDate) !== null);
+    if (siblings.length < 2) return;
+
+    const parentLabel = formatCoupleDisplay(parent);
+
+    for (let i = 0; i < siblings.length - 1; i++) {
+      const older = siblings[i];
+      const younger = siblings[i + 1];
+      const olderYear = getBirthYear(older.BirthDate);
+      const youngerYear = getBirthYear(younger.BirthDate);
+      if (olderYear === null || youngerYear === null) continue;
+
+      const yearGap = Math.max(1, Math.abs(youngerYear - olderYear));
+      const olderLabel = older.Nickname ? `${older.FullName} (${older.Nickname})` : older.FullName;
+      const youngerLabel = younger.Nickname ? `${younger.FullName} (${younger.Nickname})` : younger.FullName;
+
+      questions.push({
+        mode: "sibling-gap",
+        id: `gap-${older.MemberID}-${younger.MemberID}`,
+        target: younger,
+        yearGap,
+        olderLabel,
+        youngerLabel,
+        parentLabel,
+        prompt: `What is the year gap between siblings ${olderLabel} and ${youngerLabel}?`
+      });
+    }
+  });
+
+  return questions;
+}
+
 function getTrickyViewerQuestions() {
   const me = allMembers.find(m => m.MemberID === viewerId);
   const currentYear = new Date().getFullYear();
@@ -1799,6 +1843,28 @@ function buildNumberOptions(correctCount) {
   }));
 }
 
+function buildGapOptions(correctGap) {
+  const pool = new Set([correctGap]);
+  const deltas = shuffleArray([-3, -2, -1, 1, 2, 3, 4, 5]);
+
+  for (const d of deltas) {
+    if (pool.size >= 4) break;
+    const cand = correctGap + d;
+    if (cand >= 1 && cand <= 30) pool.add(cand);
+  }
+
+  let next = correctGap + 1;
+  while (pool.size < 4) {
+    if (next >= 1 && next <= 30) pool.add(next);
+    next += 1;
+  }
+
+  return shuffleArray(Array.from(pool)).map(yr => ({
+    id: `gap-${yr}`,
+    label: `${yr} ${yr === 1 ? "year" : "years"} apart`
+  }));
+}
+
 function buildBirthOrderOptions(correctIndex, totalSiblings) {
   const allLabels = [];
   for (let i = 0; i < totalSiblings; i++) {
@@ -1921,13 +1987,67 @@ function shuffleArray(list) {
   return arr;
 }
 
+function buildSessionQuestionPool() {
+  const trickyQs = getTrickyViewerQuestions();
+  const childrenQs = getChildrenCountQuestions();
+  const orderQs = getBirthOrderQuestions();
+  const gapQs = getSiblingAgeGapQuestions();
+  const playable = getPlayableMembers();
+
+  const whoQs = allMembers.length >= 2
+    ? playable.map(target => ({
+        mode: "who",
+        id: `who-${target.MemberID}`,
+        target
+      }))
+    : [];
+
+  const buckets = shuffleArray([
+    shuffleArray(trickyQs),
+    shuffleArray(gapQs),
+    shuffleArray(childrenQs),
+    shuffleArray(orderQs),
+    shuffleArray(whoQs)
+  ].filter(b => b.length > 0));
+
+  const interleaved = [];
+  let added = true;
+  let idx = 0;
+
+  while (added && interleaved.length < MAX_GAME_ROUNDS * 2) {
+    added = false;
+    for (const bucket of buckets) {
+      if (idx < bucket.length) {
+        interleaved.push(bucket[idx]);
+        added = true;
+      }
+    }
+    idx += 1;
+  }
+
+  const uniqueById = [];
+  const seen = new Set();
+  for (const item of interleaved) {
+    if (!item || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    uniqueById.push(item);
+  }
+
+  return shuffleArray(uniqueById).slice(0, MAX_GAME_ROUNDS);
+}
+
 function openFamilyGame() {
   const overlay = document.getElementById("game-overlay");
   if (!overlay) return;
   gameState.score = 0;
   gameState.streak = 0;
   gameState.round = 0;
-  gameState.recentIds = [];
+  gameState.maxRounds = MAX_GAME_ROUNDS;
+  gameState.usedQuestionIds = new Set();
+  gameState.sessionPool = buildSessionQuestionPool();
+  gameState.currentTarget = null;
+  gameState.options = [];
+  gameState.answered = false;
   overlay.style.display = "flex";
   startNextGameRound();
 }
@@ -1937,66 +2057,78 @@ function closeFamilyGame() {
   if (overlay) overlay.style.display = "none";
 }
 
-function pickFreshItem(items, keyFn) {
-  const fresh = items.filter(it => !gameState.recentIds.includes(keyFn(it)));
-  const pool = fresh.length ? fresh : items;
-  return pool[Math.floor(Math.random() * pool.length)];
+function renderGameCompleteScreen(container) {
+  const totalPlayed = gameState.round;
+  container.innerHTML = `
+    <div class="game-header">
+      <div>
+        <h2 style="margin:0;">🏆 Trivia Complete!</h2>
+        <div class="modal-sub" style="margin:2px 0 0;">You finished all ${totalPlayed} non-repeating questions</div>
+      </div>
+      <div class="game-stats">
+        <span class="game-pill">⭐ ${gameState.score} pts</span>
+        <span class="game-pill">🔥 ${gameState.streak}</span>
+      </div>
+    </div>
+
+    <div class="clue-box">
+      <div class="section-label" style="margin-top:0;">Session Summary</div>
+      <ul class="clue-list">
+        <li><strong>Questions Played:</strong> ${totalPlayed}</li>
+        <li><strong>Final Score:</strong> ${gameState.score} pts</li>
+        <li><strong>Best Active Streak:</strong> ${gameState.streak}</li>
+      </ul>
+    </div>
+
+    <div class="game-footer-actions">
+      <button type="button" class="btn-secondary" onclick="closeFamilyGame()">Back to Tree</button>
+      <button type="button" class="btn-primary" onclick="openFamilyGame()">🔄 Play 10 New Questions</button>
+    </div>
+  `;
 }
 
 function startNextGameRound() {
   const container = document.getElementById("game-content");
   if (!container) return;
 
-  const trickyQs = getTrickyViewerQuestions();
-  const childrenQs = getChildrenCountQuestions();
-  const orderQs = getBirthOrderQuestions();
-  const playable = getPlayableMembers();
-
-  const availableModes = [];
-  if (trickyQs.length) availableModes.push("tricky");
-  if (childrenQs.length) availableModes.push("children-count");
-  if (orderQs.length) availableModes.push("birth-order");
-  if (playable.length >= 2 && allMembers.length >= 2) availableModes.push("who");
-
-  if (!availableModes.length) {
-    container.innerHTML = `
-      <h2 style="margin:0 0 8px;">🎮 Family Trivia</h2>
-      <p class="modal-sub">Add more family details (like birthdates, hobbies, sports, or relationships) to unlock more rounds!</p>
-      <button type="button" class="btn-primary full-width" onclick="closeFamilyGame()">Back to Tree</button>
-    `;
+  if (gameState.round >= gameState.maxRounds) {
+    renderGameCompleteScreen(container);
     return;
   }
 
+  const nextQ = gameState.sessionPool.find(q => !gameState.usedQuestionIds.has(q.id));
+  if (!nextQ) {
+    if (gameState.round === 0) {
+      container.innerHTML = `
+        <h2 style="margin:0 0 8px;">🎮 Family Trivia</h2>
+        <p class="modal-sub">Add more family details (like birthdates, hobbies, sports, or relationships) to unlock questions!</p>
+        <button type="button" class="btn-primary full-width" onclick="closeFamilyGame()">Back to Tree</button>
+      `;
+    } else {
+      renderGameCompleteScreen(container);
+    }
+    return;
+  }
+
+  gameState.usedQuestionIds.add(nextQ.id);
   gameState.round += 1;
   gameState.answered = false;
 
-  const chosenMode = availableModes[(gameState.round - 1) % availableModes.length];
+  const roundLabel = `Round ${gameState.round} of ${gameState.maxRounds}`;
 
-  if (chosenMode === "tricky") {
-    const q = pickFreshItem(trickyQs, item => item.id);
-    gameState.recentIds = [...gameState.recentIds.slice(-5), q.id];
-
-    if (q.mode === "birth-year") {
-      gameState.currentTarget = {
-        ...q.target,
-        _gameMode: "birth-year",
-        _correctBirthYear: q.birthYear
-      };
-      gameState.options = q.options;
-    } else {
-      gameState.currentTarget = {
-        ...q.target,
-        _gameMode: "age",
-        _correctAge: q.age
-      };
-      gameState.options = buildAgeOptions(q.age);
-    }
+  if (nextQ.mode === "birth-year") {
+    gameState.currentTarget = {
+      ...nextQ.target,
+      _gameMode: "birth-year",
+      _correctBirthYear: nextQ.birthYear
+    };
+    gameState.options = nextQ.options;
 
     container.innerHTML = `
       <div class="game-header">
         <div>
-          <h2 style="margin:0;">${q.title}</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • ${escapeHtml(q.prompt)}</div>
+          <h2 style="margin:0;">${nextQ.title}</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
         </div>
         <div class="game-stats">
           <span class="game-pill">⭐ ${gameState.score} pts</span>
@@ -2007,7 +2139,7 @@ function startNextGameRound() {
       <div class="clue-box">
         <div class="section-label" style="margin-top:0;">Hint</div>
         <ul class="clue-list">
-          ${q.hints.map(h => `<li>${h}</li>`).join("")}
+          ${nextQ.hints.map(h => `<li>${h}</li>`).join("")}
         </ul>
       </div>
 
@@ -2024,23 +2156,19 @@ function startNextGameRound() {
     return;
   }
 
-  if (chosenMode === "children-count") {
-    const q = pickFreshItem(childrenQs, item => item.id);
-    gameState.recentIds = [...gameState.recentIds.slice(-5), q.id];
+  if (nextQ.mode === "age") {
     gameState.currentTarget = {
-      ...q.target,
-      _gameMode: "children-count",
-      _correctCount: q.count,
-      _coupleLabel: q.coupleLabel
+      ...nextQ.target,
+      _gameMode: "age",
+      _correctAge: nextQ.age
     };
-    const options = buildNumberOptions(q.count);
-    gameState.options = options;
+    gameState.options = buildAgeOptions(nextQ.age);
 
     container.innerHTML = `
       <div class="game-header">
         <div>
-          <h2 style="margin:0;">🎮 Children Count</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • ${escapeHtml(q.prompt)}</div>
+          <h2 style="margin:0;">${nextQ.title}</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
         </div>
         <div class="game-stats">
           <span class="game-pill">⭐ ${gameState.score} pts</span>
@@ -2049,15 +2177,14 @@ function startNextGameRound() {
       </div>
 
       <div class="clue-box">
-        <div class="section-label" style="margin-top:0;">Context</div>
+        <div class="section-label" style="margin-top:0;">Hint</div>
         <ul class="clue-list">
-          <li><strong>Parent / Couple:</strong> ${escapeHtml(q.coupleLabel)}</li>
-          <li><strong>Branch Type:</strong> ${q.isRoot ? "Root Generation" : "Family Branch"}</li>
+          ${nextQ.hints.map(h => `<li>${h}</li>`).join("")}
         </ul>
       </div>
 
       <div class="game-options">
-        ${options.map(opt => `
+        ${gameState.options.map(opt => `
           <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
             <span><strong>${escapeHtml(opt.label)}</strong></span>
             <span class="game-opt-arrow">→</span>
@@ -2069,28 +2196,21 @@ function startNextGameRound() {
     return;
   }
 
-  if (chosenMode === "birth-order") {
-    const q = pickFreshItem(orderQs, item => item.id);
-    gameState.recentIds = [...gameState.recentIds.slice(-5), q.id];
-    const options = buildBirthOrderOptions(q.orderIndex, q.totalSiblings);
-    const correctOpt = options.find(o => o.rawLabel === q.correctOrderLabel) || options[0];
-
+  if (nextQ.mode === "sibling-gap") {
     gameState.currentTarget = {
-      ...q.target,
-      _gameMode: "birth-order",
-      _correctOptionId: correctOpt.id,
-      _correctOrderLabel: q.correctOrderLabel,
-      _memberLabel: q.memberLabel,
-      _parentLabel: q.parentLabel
+      ...nextQ.target,
+      _gameMode: "sibling-gap",
+      _correctGap: nextQ.yearGap,
+      _olderLabel: nextQ.olderLabel,
+      _youngerLabel: nextQ.youngerLabel
     };
-    gameState.options = options;
-    const bdayMonthDay = formatMonthDay(q.target.BirthDate);
+    gameState.options = buildGapOptions(nextQ.yearGap);
 
     container.innerHTML = `
       <div class="game-header">
         <div>
-          <h2 style="margin:0;">🎮 Birth Order</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • ${escapeHtml(q.prompt)}</div>
+          <h2 style="margin:0;">🎮 Sibling Year Gap</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
         </div>
         <div class="game-stats">
           <span class="game-pill">⭐ ${gameState.score} pts</span>
@@ -2101,8 +2221,99 @@ function startNextGameRound() {
       <div class="clue-box">
         <div class="section-label" style="margin-top:0;">Clues</div>
         <ul class="clue-list">
-          <li><strong>Parent / Couple:</strong> ${escapeHtml(q.parentLabel)}</li>
-          <li><strong>Total Siblings:</strong> ${q.totalSiblings}</li>
+          <li><strong>Older Sibling:</strong> ${escapeHtml(nextQ.olderLabel)}</li>
+          <li><strong>Next Sibling:</strong> ${escapeHtml(nextQ.youngerLabel)}</li>
+          <li><strong>Parents:</strong> ${escapeHtml(nextQ.parentLabel)}</li>
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${gameState.options.map(opt => `
+          <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
+            <span><strong>${escapeHtml(opt.label)}</strong></span>
+            <span class="game-opt-arrow">→</span>
+          </button>
+        `).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
+
+  if (nextQ.mode === "children-count") {
+    gameState.currentTarget = {
+      ...nextQ.target,
+      _gameMode: "children-count",
+      _correctCount: nextQ.count,
+      _coupleLabel: nextQ.coupleLabel
+    };
+    gameState.options = buildNumberOptions(nextQ.count);
+
+    container.innerHTML = `
+      <div class="game-header">
+        <div>
+          <h2 style="margin:0;">🎮 Children Count</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
+        </div>
+        <div class="game-stats">
+          <span class="game-pill">⭐ ${gameState.score} pts</span>
+          <span class="game-pill">🔥 ${gameState.streak}</span>
+        </div>
+      </div>
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Context</div>
+        <ul class="clue-list">
+          <li><strong>Parent / Couple:</strong> ${escapeHtml(nextQ.coupleLabel)}</li>
+          <li><strong>Branch Type:</strong> ${nextQ.isRoot ? "Root Generation" : "Family Branch"}</li>
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${gameState.options.map(opt => `
+          <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
+            <span><strong>${escapeHtml(opt.label)}</strong></span>
+            <span class="game-opt-arrow">→</span>
+          </button>
+        `).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
+
+  if (nextQ.mode === "birth-order") {
+    const options = buildBirthOrderOptions(nextQ.orderIndex, nextQ.totalSiblings);
+    const correctOpt = options.find(o => o.rawLabel === nextQ.correctOrderLabel) || options[0];
+
+    gameState.currentTarget = {
+      ...nextQ.target,
+      _gameMode: "birth-order",
+      _correctOptionId: correctOpt.id,
+      _correctOrderLabel: nextQ.correctOrderLabel,
+      _memberLabel: nextQ.memberLabel,
+      _parentLabel: nextQ.parentLabel
+    };
+    gameState.options = options;
+    const bdayMonthDay = formatMonthDay(nextQ.target.BirthDate);
+
+    container.innerHTML = `
+      <div class="game-header">
+        <div>
+          <h2 style="margin:0;">🎮 Birth Order</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
+        </div>
+        <div class="game-stats">
+          <span class="game-pill">⭐ ${gameState.score} pts</span>
+          <span class="game-pill">🔥 ${gameState.streak}</span>
+        </div>
+      </div>
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Clues</div>
+        <ul class="clue-list">
+          <li><strong>Parent / Couple:</strong> ${escapeHtml(nextQ.parentLabel)}</li>
+          <li><strong>Total Siblings:</strong> ${nextQ.totalSiblings}</li>
           ${bdayMonthDay ? `<li><strong>Birthday:</strong> ${escapeHtml(bdayMonthDay)}</li>` : ""}
         </ul>
       </div>
@@ -2120,8 +2331,7 @@ function startNextGameRound() {
     return;
   }
 
-  const target = pickFreshItem(playable, item => `who-${item.MemberID}`);
-  gameState.recentIds = [...gameState.recentIds.slice(-5), `who-${target.MemberID}`];
+  const target = nextQ.target;
   gameState.currentTarget = { ...target, _gameMode: "who" };
 
   const distractors = shuffleArray(
@@ -2135,7 +2345,7 @@ function startNextGameRound() {
     <div class="game-header">
       <div>
         <h2 style="margin:0;">🎮 Guess the Relative</h2>
-        <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • Pick who matches the clues</div>
+        <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • Pick who matches the clues</div>
       </div>
       <div class="game-stats">
         <span class="game-pill">⭐ ${gameState.score} pts</span>
@@ -2181,6 +2391,7 @@ function submitGameGuess(chosenId) {
   let correctOptionId = target.MemberID;
   if (mode === "age") correctOptionId = `age-${target._correctAge}`;
   if (mode === "birth-year") correctOptionId = `yr-${target._correctBirthYear}`;
+  if (mode === "sibling-gap") correctOptionId = `gap-${target._correctGap}`;
   if (mode === "children-count") correctOptionId = `count-${target._correctCount}`;
   if (mode === "birth-order") correctOptionId = target._correctOptionId;
 
@@ -2216,6 +2427,11 @@ function submitGameGuess(chosenId) {
       message = isCorrect
         ? `<strong>Spot on!</strong> ${escapeHtml(label)} was born in <strong>${target._correctBirthYear}</strong>.`
         : `<strong>Not quite!</strong> ${escapeHtml(label)} was born in <strong>${target._correctBirthYear}</strong>.`;
+    } else if (mode === "sibling-gap") {
+      const yrNoun = target._correctGap === 1 ? "year" : "years";
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(target._olderLabel)} and ${escapeHtml(target._youngerLabel)} are <strong>${target._correctGap} ${yrNoun} apart</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(target._olderLabel)} and ${escapeHtml(target._youngerLabel)} are <strong>${target._correctGap} ${yrNoun} apart</strong>.`;
     } else if (mode === "children-count") {
       const noun = target._correctCount === 1 ? "child" : "children";
       message = isCorrect
@@ -2231,12 +2447,16 @@ function submitGameGuess(chosenId) {
         : `<strong>Not quite!</strong> It was <strong>${escapeHtml(label)}</strong>.`;
     }
 
+    const nextBtnLabel = gameState.round >= gameState.maxRounds
+      ? "See Final Score →"
+      : "Next Round →";
+
     feedback.style.display = "block";
     feedback.innerHTML = `
       <div style="margin-bottom:10px;">${message}</div>
       <div class="game-footer-actions">
         <button type="button" class="btn-secondary" onclick="locateGameWinnerOnTree('${target.MemberID}')">🌲 Show on Tree</button>
-        <button type="button" class="btn-primary" onclick="startNextGameRound()">Next Round →</button>
+        <button type="button" class="btn-primary" onclick="startNextGameRound()">${nextBtnLabel}</button>
       </div>
     `;
   }
