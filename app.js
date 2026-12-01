@@ -10,13 +10,25 @@ const CONFIG = {
 
 const THEME_STORAGE_KEY = "family_tree_theme";
 const BRANCH_TONE_COUNT = 6;
+const TOTAL_FORM_STEPS = 3;
 
 let allMembers = [];
 let selectedRole = "Descendant";
 let currentZoom = 1;
+let currentFormStep = 1;
 let viewerId = localStorage.getItem("family_tree_me_id") || "";
 let viewerPin = sessionStorage.getItem("family_tree_me_pin") || "";
 let selectedLoginMemberId = "";
+
+let gameState = {
+  score: 0,
+  streak: 0,
+  round: 0,
+  currentTarget: null,
+  options: [],
+  answered: false,
+  recentIds: []
+};
 
 // ==========================================
 // 2. THEME, DATE FORMATTING & INITIALIZATION
@@ -118,7 +130,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   const params = new URLSearchParams(window.location.search);
   if (params.get("action") === "join") {
-    openJoinForm(false);
+    openJoinForm();
   }
 });
 
@@ -492,7 +504,7 @@ function openLoginModal(prefillMember = null) {
   document.getElementById("profile-drawer-content").innerHTML = `
     <button type="button" class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
     <h2 style="margin:0 0 4px;">Find Your Profile</h2>
-    <p class="modal-sub" style="margin-bottom:14px;">Enter your nickname, full name, or email. Add a PIN if yours has one or if you want to set one.</p>
+    <p class="modal-sub" style="margin-bottom:14px;">Enter your nickname, full name, or email. PIN is only needed if your profile has one.</p>
 
     <form id="login-form" onsubmit="submitLogin(event)">
       <div class="form-group" style="position:relative;">
@@ -501,7 +513,7 @@ function openLoginModal(prefillMember = null) {
           type="text"
           id="LoginLookup"
           value="${prefillValue.replace(/"/g, "&quot;")}"
-          placeholder="e.g., Nat2, Chie, Yuan, or name@email.com"
+          placeholder="e.g., Berns, Lolo, or name@email.com"
           required
           autocomplete="off"
           oninput="onLoginLookupInput(this.value)"
@@ -510,7 +522,7 @@ function openLoginModal(prefillMember = null) {
       </div>
 
       <div class="form-group">
-        <label id="login-pin-label" for="LoginPin">${pinRequired ? "PIN Number *" : "PIN Number (Optional if none set yet)"}</label>
+        <label id="login-pin-label" for="LoginPin">${pinRequired ? "PIN Number *" : "PIN Number (Optional)"}</label>
         <input
           type="password"
           id="LoginPin"
@@ -523,7 +535,7 @@ function openLoginModal(prefillMember = null) {
       </div>
 
       <div id="login-status-note" style="color:var(--muted);font-size:0.8rem;margin-bottom:8px;min-height:16px;">
-        ${prefillMember ? (pinRequired ? "PIN required for this profile." : "No PIN set yet—sign in directly or set a 4-digit PIN.") : ""}
+        ${prefillMember ? (pinRequired ? "PIN required for this profile." : "No PIN set—sign in directly or add a PIN.") : ""}
       </div>
       <div id="login-error" style="color:#dc2626;font-size:0.82rem;margin-bottom:8px;min-height:18px;"></div>
       <button type="submit" id="login-submit-btn" class="btn-primary full-width">Continue to Tree</button>
@@ -549,7 +561,7 @@ function onLoginLookupInput(val) {
   if (!box || q.length < 2) {
     if (box) box.style.display = "none";
     if (noteEl) noteEl.textContent = "";
-    if (pinLabel) pinLabel.textContent = "PIN Number (Optional if none set yet)";
+    if (pinLabel) pinLabel.textContent = "PIN Number (Optional)";
     if (pinInput) pinInput.required = false;
     return;
   }
@@ -608,7 +620,7 @@ function selectLoginCandidate(memberId, fillInput = true) {
 
   const pinRequired = Boolean(m.HasPIN || getMemberPin(m));
   if (pinLabel) {
-    pinLabel.textContent = pinRequired ? "PIN Number *" : "PIN Number (Optional — set a 4-digit PIN if you like)";
+    pinLabel.textContent = pinRequired ? "PIN Number *" : "PIN Number (Optional)";
   }
   if (pinInput) {
     pinInput.required = pinRequired;
@@ -616,7 +628,7 @@ function selectLoginCandidate(memberId, fillInput = true) {
   if (noteEl) {
     noteEl.textContent = pinRequired
       ? `Profile found: ${m.FullName}. Enter your PIN to sign in.`
-      : `Profile found: ${m.FullName}. No PIN set yet—sign in directly or enter a new PIN.`;
+      : `Profile found: ${m.FullName}. No PIN set—sign in directly or add a PIN.`;
   }
 }
 
@@ -933,8 +945,84 @@ function openProfile(memberId) {
 }
 
 // ==========================================
-// 6. ADD & EDIT FORM + CLOUDINARY UPLOAD
+// 6. STEP WIZARD FORM + CLOUDINARY UPLOAD
 // ==========================================
+function showFormStep(step) {
+  currentFormStep = Math.min(Math.max(1, step), TOTAL_FORM_STEPS);
+  const errEl = document.getElementById("wizard-error");
+  if (errEl) errEl.textContent = "";
+
+  document.querySelectorAll("#join-form .form-step").forEach(el => {
+    const s = Number(el.getAttribute("data-step"));
+    el.style.display = s === currentFormStep ? "block" : "none";
+  });
+
+  document.querySelectorAll("#join-form .wizard-step-pill").forEach(pill => {
+    const s = Number(pill.getAttribute("data-step-indicator"));
+    pill.classList.toggle("active", s === currentFormStep);
+    pill.classList.toggle("done", s < currentFormStep);
+  });
+
+  const prevBtn = document.getElementById("wizard-prev-btn");
+  const nextBtn = document.getElementById("wizard-next-btn");
+  const submitBtn = document.getElementById("submit-btn");
+
+  if (prevBtn) prevBtn.style.display = currentFormStep > 1 ? "inline-flex" : "none";
+  if (nextBtn) nextBtn.style.display = currentFormStep < TOTAL_FORM_STEPS ? "inline-flex" : "none";
+  if (submitBtn) submitBtn.style.display = currentFormStep === TOTAL_FORM_STEPS ? "inline-flex" : "none";
+}
+
+function validateFormStep(step) {
+  const errEl = document.getElementById("wizard-error");
+  const setErr = (msg) => {
+    if (errEl) errEl.textContent = msg;
+    else alert(msg);
+  };
+
+  if (step === 1) {
+    const editId = document.getElementById("EditMemberID")?.value;
+    const existingMember = editId ? allMembers.find(x => x.MemberID === editId) : null;
+    const isRoot = Boolean(existingMember && existingMember.Role === "Root");
+    const relVal = document.getElementById("RelatedToID")?.value || "";
+    if (!isRoot && !relVal) {
+      setErr("Please select a parent or spouse/partner first.");
+      return false;
+    }
+  }
+
+  if (step === 2) {
+    const fullName = (document.getElementById("FullName")?.value || "").trim();
+    const nickname = (document.getElementById("Nickname")?.value || "").trim();
+    if (!fullName && !nickname) {
+      setErr("Please enter a Full Name or Nickname.");
+      return false;
+    }
+  }
+
+  if (errEl) errEl.textContent = "";
+  return true;
+}
+
+function nextFormStep() {
+  if (!validateFormStep(currentFormStep)) return;
+  showFormStep(currentFormStep + 1);
+}
+
+function prevFormStep() {
+  showFormStep(currentFormStep - 1);
+}
+
+function jumpToFormStep(targetStep) {
+  if (targetStep <= currentFormStep) {
+    showFormStep(targetStep);
+    return;
+  }
+  for (let s = currentFormStep; s < targetStep; s++) {
+    if (!validateFormStep(s)) return;
+  }
+  showFormStep(targetStep);
+}
+
 function populateLineageOptions() {
   const select = document.getElementById("LineageBranch");
   if (!select) return;
@@ -988,12 +1076,12 @@ function openJoinForm() {
   if (form) form.reset();
   document.getElementById("EditMemberID").value = "";
   document.getElementById("form-heading").textContent = "Join the Family Tree";
-  document.getElementById("form-sub").textContent = "Add yourself and create a PIN so you can manage your profile.";
-  document.getElementById("photo-label").textContent = "Profile Photo";
+  document.getElementById("form-sub").textContent = "Add yourself step by step. Sensitive details and PIN are optional.";
+  document.getElementById("photo-label").textContent = "Profile Photo (Optional)";
   document.getElementById("submit-btn").textContent = "✓ Save to Family Tree";
   document.getElementById("role-toggle-wrap").style.display = "grid";
   document.getElementById("relation-group").style.display = "block";
-  document.getElementById("RelatedToID").required = true;
+  document.getElementById("RelatedToID").required = false;
 
   const passkeyGroup = document.getElementById("passkey-group");
   const passkeyInput = document.getElementById("FamilyPasscode");
@@ -1008,16 +1096,17 @@ function openJoinForm() {
   const pinLabel = document.querySelector("label[for='MemberPin']");
   if (pinGroup) pinGroup.style.display = "flex";
   if (pinLabel) {
-    pinLabel.textContent = "Create PIN (4–8 digits) *";
+    pinLabel.textContent = "PIN (Optional — 4–8 digits)";
   }
   if (pinInput) {
-    pinInput.required = true;
+    pinInput.required = false;
     pinInput.pattern = "[0-9]{4,8}";
-    pinInput.placeholder = "Create a 4–8 digit PIN";
+    pinInput.placeholder = "Optional PIN";
   }
 
   setRole("Descendant");
   filterRelativeDropdown("");
+  showFormStep(1);
   document.getElementById("form-overlay").style.display = "flex";
 }
 
@@ -1030,7 +1119,7 @@ function openEditForm(memberId) {
 
   document.getElementById("EditMemberID").value = m.MemberID;
   document.getElementById("form-heading").textContent = `Edit Profile: ${m.FullName}`;
-  document.getElementById("form-sub").textContent = "Update your details, birthdate, PIN, or profile photo.";
+  document.getElementById("form-sub").textContent = "Update your details step by step. Optional fields can be left blank.";
   document.getElementById("photo-label").textContent = "Change Photo (Optional)";
   document.getElementById("submit-btn").textContent = "✓ Save Changes";
 
@@ -1053,7 +1142,7 @@ function openEditForm(memberId) {
   } else {
     document.getElementById("role-toggle-wrap").style.display = "grid";
     document.getElementById("relation-group").style.display = "block";
-    document.getElementById("RelatedToID").required = true;
+    document.getElementById("RelatedToID").required = false;
     setRole(m.Role || "Descendant");
     filterRelativeDropdown("", m.MemberID);
     document.getElementById("RelatedToID").value = m.RelatedToID;
@@ -1075,7 +1164,7 @@ function openEditForm(memberId) {
   const pinLabel = document.querySelector("label[for='MemberPin']");
   if (pinGroup) pinGroup.style.display = "flex";
   if (pinLabel) {
-    pinLabel.textContent = "PIN (4–8 digits)";
+    pinLabel.textContent = "PIN (Optional — 4–8 digits)";
   }
   if (pinField) {
     pinField.required = false;
@@ -1087,6 +1176,7 @@ function openEditForm(memberId) {
   document.getElementById("SocialFB").value = socials.fb || "";
   document.getElementById("SocialIG").value = socials.ig || "";
 
+  showFormStep(1);
   document.getElementById("form-overlay").style.display = "flex";
 }
 
@@ -1102,7 +1192,7 @@ function setRole(role) {
   const lineageSelect = document.getElementById("LineageBranch");
   if (lineageGroup && lineageSelect) {
     lineageGroup.style.display = !isEdit && !isSpouse ? "flex" : "none";
-    lineageSelect.required = !isEdit && !isSpouse;
+    lineageSelect.required = false;
     if (isSpouse) {
       lineageSelect.value = "";
     }
@@ -1173,6 +1263,8 @@ async function uploadToCloudinary(file) {
 
 async function submitMember(e) {
   e.preventDefault();
+  if (!validateFormStep(1) || !validateFormStep(2)) return;
+
   const btn = document.getElementById("submit-btn");
   const editId = document.getElementById("EditMemberID").value;
   const isEdit = Boolean(editId);
@@ -1181,13 +1273,15 @@ async function submitMember(e) {
   const nickname = document.getElementById("Nickname").value.trim();
   if (!fullName && !nickname) {
     alert("Please enter a Full Name or Nickname before saving.");
+    showFormStep(2);
     return;
   }
 
   const pinInput = document.getElementById("MemberPin");
   const enteredPin = pinInput ? pinInput.value.trim() : "";
-  if (!isEdit && !/^[0-9]{4,8}$/.test(enteredPin)) {
-    alert("Please create a 4–8 digit PIN to protect your profile.");
+  if (enteredPin && !/^[0-9]{4,8}$/.test(enteredPin)) {
+    alert("PIN must be 4–8 digits (or leave it blank to skip).");
+    showFormStep(3);
     return;
   }
 
@@ -1325,4 +1419,203 @@ function openQrModal() {
 
 function closeOverlay(e, id) {
   if (e.target.id === id) document.getElementById(id).style.display = "none";
+}
+
+// ==========================================
+// 8. FAMILY TRIVIA ("GUESS THE RELATIVE") GAME
+// ==========================================
+function getBirthMonthName(birthDateStr) {
+  const clean = formatBirthDate(birthDateStr);
+  if (!clean) return "";
+  const parts = clean.split("-");
+  const monthIdx = Number(parts[1]) - 1;
+  const months = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  return months[monthIdx] || "";
+}
+
+function splitCsvItems(val) {
+  return String(val || "")
+    .split(",")
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+function buildCluesForMember(member) {
+  const clues = [];
+
+  const hobbies = splitCsvItems(member.Hobbies);
+  if (hobbies.length) clues.push({ label: "Hobby", value: hobbies.join(", ") });
+
+  const sports = splitCsvItems(member.Sports);
+  if (sports.length) clues.push({ label: "Sport", value: sports.join(", ") });
+
+  if (member.Occupation && String(member.Occupation).trim()) {
+    clues.push({ label: "Occupation / Role", value: String(member.Occupation).trim() });
+  }
+
+  if (member.City && String(member.City).trim()) {
+    clues.push({ label: "Location", value: String(member.City).trim() });
+  }
+
+  const birthMonth = getBirthMonthName(member.BirthDate);
+  if (birthMonth) clues.push({ label: "Birth Month", value: birthMonth });
+
+  if (member.Role === "Root") {
+    clues.push({ label: "Generation", value: "Family Root / Elder" });
+  } else if (member.Role === "Spouse") {
+    clues.push({ label: "Tree Role", value: "Married / Partner in the clan" });
+  } else if (member.Role === "Descendant") {
+    clues.push({ label: "Tree Role", value: "Direct Bernaldez Descendant" });
+  }
+
+  return clues;
+}
+
+function getPlayableMembers() {
+  return allMembers.filter(m => buildCluesForMember(m).length >= 2);
+}
+
+function shuffleArray(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function openFamilyGame() {
+  const overlay = document.getElementById("game-overlay");
+  if (!overlay) return;
+  gameState.score = 0;
+  gameState.streak = 0;
+  gameState.round = 0;
+  gameState.recentIds = [];
+  overlay.style.display = "flex";
+  startNextGameRound();
+}
+
+function closeFamilyGame() {
+  const overlay = document.getElementById("game-overlay");
+  if (overlay) overlay.style.display = "none";
+}
+
+function startNextGameRound() {
+  const container = document.getElementById("game-content");
+  if (!container) return;
+
+  const playable = getPlayableMembers();
+  if (playable.length < 2 || allMembers.length < 2) {
+    container.innerHTML = `
+      <h2 style="margin:0 0 8px;">🎮 Guess the Relative</h2>
+      <p class="modal-sub">Add a few more family details (like hobbies, sports, city, or occupation) to profiles so there are enough clues to play!</p>
+      <button type="button" class="btn-primary full-width" onclick="closeFamilyGame()">Back to Tree</button>
+    `;
+    return;
+  }
+
+  const freshPool = playable.filter(m => !gameState.recentIds.includes(m.MemberID));
+  const candidatePool = freshPool.length ? freshPool : playable;
+  const target = candidatePool[Math.floor(Math.random() * candidatePool.length)];
+
+  gameState.recentIds = [...gameState.recentIds.slice(-4), target.MemberID];
+  gameState.round += 1;
+  gameState.answered = false;
+  gameState.currentTarget = target;
+
+  const distractors = shuffleArray(
+    allMembers.filter(m => m.MemberID !== target.MemberID)
+  ).slice(0, Math.min(3, allMembers.length - 1));
+
+  gameState.options = shuffleArray([target, ...distractors]);
+  const clues = shuffleArray(buildCluesForMember(target)).slice(0, 4);
+
+  container.innerHTML = `
+    <div class="game-header">
+      <div>
+        <h2 style="margin:0;">🎮 Guess the Relative</h2>
+        <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • Pick who matches the clues</div>
+      </div>
+      <div class="game-stats">
+        <span class="game-pill">⭐ ${gameState.score} pts</span>
+        <span class="game-pill">🔥 ${gameState.streak}</span>
+      </div>
+    </div>
+
+    <div class="clue-box">
+      <div class="section-label" style="margin-top:0;">Clues</div>
+      <ul class="clue-list">
+        ${clues.map(c => `<li><strong>${c.label}:</strong> ${c.value}</li>`).join("")}
+      </ul>
+    </div>
+
+    <div class="game-options">
+      ${gameState.options.map(opt => {
+        const sub = opt.Nickname ? `<span class="game-opt-nick">"${opt.Nickname}"</span>` : "";
+        return `
+          <button
+            type="button"
+            class="game-option-btn"
+            data-option-id="${opt.MemberID}"
+            onclick="submitGameGuess('${opt.MemberID}')"
+          >
+            <span><strong>${opt.FullName}</strong> ${sub}</span>
+            <span class="game-opt-arrow">→</span>
+          </button>
+        `;
+      }).join("")}
+    </div>
+
+    <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+  `;
+}
+
+function submitGameGuess(chosenId) {
+  if (gameState.answered || !gameState.currentTarget) return;
+  gameState.answered = true;
+
+  const target = gameState.currentTarget;
+  const isCorrect = chosenId === target.MemberID;
+
+  if (isCorrect) {
+    gameState.streak += 1;
+    gameState.score += 10 + Math.min(gameState.streak - 1, 5) * 2;
+  } else {
+    gameState.streak = 0;
+  }
+
+  document.querySelectorAll(".game-option-btn").forEach(btn => {
+    const id = btn.getAttribute("data-option-id");
+    btn.disabled = true;
+    if (id === target.MemberID) {
+      btn.classList.add("correct");
+    } else if (id === chosenId && !isCorrect) {
+      btn.classList.add("wrong");
+    }
+  });
+
+  const feedback = document.getElementById("game-feedback");
+  if (feedback) {
+    const label = target.Nickname ? `${target.FullName} (${target.Nickname})` : target.FullName;
+    feedback.style.display = "block";
+    feedback.innerHTML = `
+      <div style="margin-bottom:10px;">
+        ${isCorrect
+          ? `<strong>Spot on!</strong> That's <strong>${label}</strong>.`
+          : `<strong>Not quite!</strong> It was <strong>${label}</strong>.`}
+      </div>
+      <div class="game-footer-actions">
+        <button type="button" class="btn-secondary" onclick="locateGameWinnerOnTree('${target.MemberID}')">🌲 Show on Tree</button>
+        <button type="button" class="btn-primary" onclick="startNextGameRound()">Next Round →</button>
+      </div>
+    `;
+  }
+}
+
+function locateGameWinnerOnTree(memberId) {
+  closeFamilyGame();
+  focusMember(memberId, true);
 }
