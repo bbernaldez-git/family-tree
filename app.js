@@ -114,9 +114,70 @@ function formatBirthDate(dateStr) {
   return stripped || raw;
 }
 
+function getOrdinalSuffix(day) {
+  const n = Number(day);
+  if (!Number.isInteger(n) || n < 1 || n > 31) return "";
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1: return `${n}st`;
+    case 2: return `${n}nd`;
+    case 3: return `${n}rd`;
+    default: return `${n}th`;
+  }
+}
+
+function formatMonthDay(dateStr) {
+  const clean = formatBirthDate(dateStr);
+  if (!clean) return "";
+
+  const months = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (match) {
+    const monthIdx = Number(match[2]) - 1;
+    const dayNum = Number(match[3]);
+    const ordDay = getOrdinalSuffix(dayNum);
+    if (months[monthIdx] && ordDay) {
+      return `${ordDay} of ${months[monthIdx]}`;
+    }
+  }
+
+  const parsed = Date.parse(clean);
+  if (!Number.isNaN(parsed)) {
+    const d = new Date(parsed);
+    const ordDay = getOrdinalSuffix(d.getUTCDate());
+    if (ordDay) {
+      return `${ordDay} of ${months[d.getUTCMonth()]}`;
+    }
+  }
+
+  return clean;
+}
+
+function getBirthYear(birthDateStr) {
+  const clean = formatBirthDate(birthDateStr);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!match) return null;
+  const yr = Number(match[1]);
+  return yr >= 1850 && yr <= 2100 ? yr : null;
+}
+
 function hasValidName(member) {
   if (!member) return false;
   return Boolean(String(member.FullName || "").trim() || String(member.Nickname || "").trim());
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
@@ -136,7 +197,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
 async function fetchMembers() {
   try {
-    const res = await fetch(CONFIG.APPS_SCRIPT_URL);
+    const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getTreeData`, { cache: "no-store" });
     const data = await res.json();
     const seenIds = new Set();
 
@@ -282,6 +343,7 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const orderBadge = getBirthOrderBadge(birthOrderInfo);
   const safeId = String(m.MemberID).replace(/'/g, "\\'");
   const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
+  const bdayMonthDay = formatMonthDay(m.BirthDate);
 
   return `
     <div class="member-card ${isMe ? 'is-me' : ''}" id="node-${m.MemberID}" data-member-id="${m.MemberID}" ${toneAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
@@ -290,6 +352,7 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
       ${avatar}
       <div class="card-name">${m.FullName}</div>
       ${m.Nickname ? `<div class="card-nickname">${m.Nickname}</div>` : ''}
+      ${bdayMonthDay ? `<div class="card-nickname">🎂 ${bdayMonthDay}</div>` : ''}
     </div>
   `;
 }
@@ -705,7 +768,7 @@ async function submitLogin(e) {
     });
     const result = await res.json();
 
-    if (result.status === "success") {
+    if (result.status === "success" || result.ok) {
       viewerId = result.memberId || candidate.MemberID;
       localStorage.setItem("family_tree_me_id", viewerId);
       if (enteredPin) {
@@ -719,7 +782,7 @@ async function submitLogin(e) {
       await fetchMembers();
       setTimeout(() => centerOnPrimitivoAndMonica(false, "smooth"), 60);
     } else {
-      errorEl.textContent = result.message || "Could not sign in.";
+      errorEl.textContent = result.message || result.error || "Could not sign in.";
     }
   } catch (err) {
     console.error(err);
@@ -786,7 +849,7 @@ async function deleteMember(memberId, isSelfRemoval = false) {
     });
     const result = await res.json();
 
-    if (result.status === "success") {
+    if (result.status === "success" || result.ok) {
       if (viewerId === memberId) {
         viewerId = "";
         viewerPin = "";
@@ -796,7 +859,7 @@ async function deleteMember(memberId, isSelfRemoval = false) {
       document.getElementById("profile-overlay").style.display = "none";
       await fetchMembers();
     } else {
-      alert("Error removing entry: " + (result.message || "Unknown error"));
+      alert("Error removing entry: " + (result.message || result.error || "Unknown error"));
     }
   } catch (err) {
     console.error(err);
@@ -889,7 +952,7 @@ function openProfile(memberId) {
   const hobbies = (m.Hobbies || "").split(",").map(s => s.trim()).filter(Boolean);
   const sports = (m.Sports || "").split(",").map(s => s.trim()).filter(Boolean);
   const isMe = m.MemberID === viewerId;
-  const cleanBirthDate = formatBirthDate(m.BirthDate);
+  const bdayMonthDay = formatMonthDay(m.BirthDate);
 
   let html = `
     <button class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
@@ -900,7 +963,7 @@ function openProfile(memberId) {
         ${m.Nickname ? `<div class="profile-sub">${m.Nickname}</div>` : ''}
         <div class="profile-meta">
           ${m.Occupation || ''}
-          ${cleanBirthDate ? `<br/>🎂 ${cleanBirthDate}` : ''}
+          ${bdayMonthDay ? `<br/>🎂 ${bdayMonthDay}` : ''}
           ${m.City ? `<br/>📍 ${m.City}` : ''}
         </div>
       </div>
@@ -1083,14 +1146,6 @@ function openJoinForm() {
   document.getElementById("relation-group").style.display = "block";
   document.getElementById("RelatedToID").required = false;
 
-  const passkeyGroup = document.getElementById("passkey-group");
-  const passkeyInput = document.getElementById("FamilyPasscode");
-  if (passkeyGroup) passkeyGroup.style.display = "none";
-  if (passkeyInput) {
-    passkeyInput.required = false;
-    passkeyInput.value = "";
-  }
-
   const pinGroup = document.getElementById("pin-group");
   const pinInput = document.getElementById("MemberPin");
   const pinLabel = document.querySelector("label[for='MemberPin']");
@@ -1129,11 +1184,6 @@ function openEditForm(memberId) {
     lineageGroup.style.display = "none";
     lineageSelect.required = false;
   }
-
-  const passkeyGroup = document.getElementById("passkey-group");
-  const passkeyInput = document.getElementById("FamilyPasscode");
-  if (passkeyGroup) passkeyGroup.style.display = "none";
-  if (passkeyInput) passkeyInput.required = false;
 
   if (m.Role === "Root") {
     document.getElementById("role-toggle-wrap").style.display = "none";
@@ -1328,7 +1378,7 @@ async function submitMember(e) {
     });
     const result = await res.json();
 
-    if (result.status === "success") {
+    if (result.status === "success" || result.ok) {
       if (!isEdit) {
         viewerId = result.memberId;
         localStorage.setItem("family_tree_me_id", viewerId);
@@ -1355,7 +1405,7 @@ async function submitMember(e) {
         focusMember(result.memberId, true);
       }
     } else {
-      alert("Error: " + result.message);
+      alert("Error: " + (result.message || result.error || "Could not save member."));
     }
   } catch (err) {
     console.error(err);
@@ -1422,7 +1472,7 @@ function closeOverlay(e, id) {
 }
 
 // ==========================================
-// 8. FAMILY TRIVIA ("GUESS THE RELATIVE") GAME
+// 8. FAMILY TRIVIA GAME (CLUES, AGE, BIRTH YEAR, CHILDREN COUNT & BIRTH ORDER)
 // ==========================================
 function getBirthMonthName(birthDateStr) {
   const clean = formatBirthDate(birthDateStr);
@@ -1434,6 +1484,388 @@ function getBirthMonthName(birthDateStr) {
     "July", "August", "September", "October", "November", "December"
   ];
   return months[monthIdx] || "";
+}
+
+function calculateAgeYears(birthDateStr) {
+  const clean = formatBirthDate(birthDateStr);
+  if (!clean) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  const currentMonth = now.getMonth() + 1;
+  const currentDay = now.getDate();
+
+  if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+    age -= 1;
+  }
+  return age >= 0 && age <= 130 ? age : null;
+}
+
+function getSpousesOf(person) {
+  if (!person) return [];
+  if (person.Role === "Spouse" && person.RelatedToID) {
+    const primary = allMembers.find(m => m.MemberID === person.RelatedToID);
+    const coSpouses = allMembers.filter(
+      m => m.Role === "Spouse" && m.RelatedToID === person.RelatedToID && m.MemberID !== person.MemberID
+    );
+    return [primary, ...coSpouses].filter(Boolean);
+  }
+  return allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === person.MemberID);
+}
+
+function getParentsOf(person) {
+  if (!person) return [];
+  if (person.Role === "Descendant" && person.RelatedToID) {
+    const anchor = allMembers.find(m => m.MemberID === person.RelatedToID);
+    if (!anchor) return [];
+    const anchorSpouses = getSpousesOf(anchor);
+    return [anchor, ...anchorSpouses];
+  }
+  if (person.Role === "Spouse" && person.RelatedToID) {
+    const partner = allMembers.find(m => m.MemberID === person.RelatedToID);
+    return partner ? getParentsOf(partner) : [];
+  }
+  return [];
+}
+
+function getDirectChildrenOf(parentPerson) {
+  if (!parentPerson) return [];
+  const spouses = getSpousesOf(parentPerson);
+  const parentGroupIds = new Set([
+    parentPerson.MemberID,
+    ...spouses.map(s => s.MemberID),
+    ...(parentPerson.RelatedToID ? [parentPerson.RelatedToID] : [])
+  ]);
+
+  return allMembers
+    .filter(m => m.Role === "Descendant" && parentGroupIds.has(m.RelatedToID))
+    .sort(compareBirthDates);
+}
+
+function getAuntsAndUnclesOf(person) {
+  const parents = getParentsOf(person);
+  const results = [];
+  const seen = new Set();
+
+  parents.forEach(parent => {
+    const grandParents = getParentsOf(parent);
+    grandParents.forEach(gp => {
+      const siblings = getDirectChildrenOf(gp);
+      siblings.forEach(sib => {
+        if (sib.MemberID === parent.MemberID) return;
+        const group = [sib, ...getSpousesOf(sib)];
+        group.forEach(rel => {
+          if (!rel || !rel.MemberID || seen.has(rel.MemberID)) return;
+          seen.add(rel.MemberID);
+          results.push(rel);
+        });
+      });
+    });
+  });
+
+  return results;
+}
+
+function formatBirthOrderLabel(index, total) {
+  if (total <= 1) return "Only child";
+  if (index === 0) return "Panganay (1st)";
+  if (index === total - 1) return `Bunso (#${total})`;
+  return `#${index + 1}`;
+}
+
+function formatCoupleDisplay(person) {
+  const spouses = getSpousesOf(person).filter(s => s.MemberID !== person.MemberID);
+  const aName = person.Nickname ? `${person.FullName} (${person.Nickname})` : person.FullName;
+  if (!spouses.length) return aName;
+  const sp = spouses[0];
+  const bName = sp.Nickname ? `${sp.FullName} (${sp.Nickname})` : sp.FullName;
+  return `${aName} & ${bName}`;
+}
+
+function getChildrenCountQuestions() {
+  const questions = [];
+  const seenParentGroups = new Set();
+
+  allMembers.forEach(m => {
+    if (m.Role === "Spouse") return;
+    const children = getDirectChildrenOf(m);
+    if (!children.length) return;
+
+    const spouses = getSpousesOf(m);
+    const groupKey = [m.MemberID, ...spouses.map(s => s.MemberID)].sort().join("|");
+    if (seenParentGroups.has(groupKey)) return;
+    seenParentGroups.add(groupKey);
+
+    const coupleLabel = formatCoupleDisplay(m);
+    const isRoot = m.Role === "Root" || !m.RelatedToID;
+    questions.push({
+      mode: "children-count",
+      id: `children-${m.MemberID}`,
+      target: m,
+      count: children.length,
+      coupleLabel,
+      isRoot,
+      prompt: isRoot
+        ? `How many children do root parents ${coupleLabel} have?`
+        : `How many children does ${coupleLabel} have?`
+    });
+  });
+
+  return questions;
+}
+
+function getBirthOrderQuestions() {
+  const questions = [];
+
+  allMembers.forEach(m => {
+    if (m.Role !== "Descendant" || !m.RelatedToID) return;
+    const parentAnchor = allMembers.find(p => p.MemberID === m.RelatedToID);
+    if (!parentAnchor) return;
+
+    const siblings = getDirectChildrenOf(parentAnchor);
+    if (siblings.length < 2) return;
+
+    const idx = siblings.findIndex(s => s.MemberID === m.MemberID);
+    if (idx === -1) return;
+
+    const memberLabel = m.Nickname ? `${m.FullName} (${m.Nickname})` : m.FullName;
+    const parentLabel = formatCoupleDisplay(parentAnchor);
+    const birthOrderLabel = formatBirthOrderLabel(idx, siblings.length);
+
+    questions.push({
+      mode: "birth-order",
+      id: `order-${m.MemberID}`,
+      target: m,
+      orderIndex: idx,
+      totalSiblings: siblings.length,
+      correctOrderLabel: birthOrderLabel,
+      memberLabel,
+      parentLabel,
+      prompt: `What is ${memberLabel}'s birth order among ${parentLabel}'s children?`
+    });
+  });
+
+  return questions;
+}
+
+function getTrickyViewerQuestions() {
+  const me = allMembers.find(m => m.MemberID === viewerId);
+  const currentYear = new Date().getFullYear();
+  const myAge = me ? calculateAgeYears(me.BirthDate) : null;
+  const meLabel = me ? (me.Nickname || me.FullName) : "you";
+
+  const questions = [];
+  const seenIds = new Set();
+
+  const pushAgeQuestion = (person, relTitle, promptText) => {
+    if (!person || !person.MemberID) return;
+    const age = calculateAgeYears(person.BirthDate);
+    if (age === null) return;
+    const qid = `tricky-age-${person.MemberID}-${relTitle}`;
+    if (seenIds.has(qid)) return;
+    seenIds.add(qid);
+
+    const display = person.Nickname ? `${person.FullName} (${person.Nickname})` : person.FullName;
+    questions.push({
+      id: qid,
+      mode: "age",
+      target: person,
+      age,
+      title: "🎮 Tricky Family Age",
+      prompt: promptText,
+      hints: [
+        `<strong>Relates to:</strong> ${escapeHtml(meLabel)} (your ${escapeHtml(relTitle)})`,
+        `<strong>Relative:</strong> ${escapeHtml(display)}`,
+        formatMonthDay(person.BirthDate) ? `<strong>Birthday:</strong> ${escapeHtml(formatMonthDay(person.BirthDate))}` : ""
+      ].filter(Boolean)
+    });
+  };
+
+  if (me) {
+    const agePrefix = myAge !== null ? `If you are ${myAge} years old, ` : "";
+
+    getParentsOf(me).forEach(parent => {
+      const gender = String(parent.Gender || "").toLowerCase();
+      const relWord = gender === "female" ? "mother" : gender === "male" ? "father" : "parent";
+      const display = parent.Nickname ? `${parent.FullName} (${parent.Nickname})` : parent.FullName;
+      pushAgeQuestion(
+        parent,
+        relWord,
+        `${agePrefix}how old is your ${relWord} (${display})?`
+      );
+    });
+
+    getAuntsAndUnclesOf(me).forEach(rel => {
+      const gender = String(rel.Gender || "").toLowerCase();
+      const relWord = gender === "female" ? "tita" : gender === "male" ? "tito" : "tito / tita";
+      const display = rel.Nickname ? `${rel.FullName} (${rel.Nickname})` : rel.FullName;
+      pushAgeQuestion(
+        rel,
+        relWord,
+        `${agePrefix}how old is your ${relWord} (${display})?`
+      );
+    });
+
+    const parents = getParentsOf(me);
+    parents.forEach(p => {
+      getParentsOf(p).forEach(gp => {
+        const gender = String(gp.Gender || "").toLowerCase();
+        const relWord = gender === "female" ? "lola" : gender === "male" ? "lolo" : "grandparent";
+        const display = gp.Nickname ? `${gp.FullName} (${gp.Nickname})` : gp.FullName;
+        pushAgeQuestion(
+          gp,
+          relWord,
+          `${agePrefix}how old is your ${relWord} (${display})?`
+        );
+      });
+    });
+  }
+
+  const primitivo = getPrimitivoMember();
+  const birthYearTargets = [];
+  if (primitivo) birthYearTargets.push({ person: primitivo, relLabel: "Lolo" });
+
+  if (me) {
+    getParentsOf(me).forEach(p => {
+      const g = String(p.Gender || "").toLowerCase();
+      birthYearTargets.push({ person: p, relLabel: g === "female" ? "Mother" : g === "male" ? "Father" : "Parent" });
+    });
+  }
+
+  birthYearTargets.forEach(({ person, relLabel }) => {
+    const birthYr = getBirthYear(person.BirthDate);
+    if (!birthYr) return;
+    const qid = `birth-year-${person.MemberID}`;
+    if (seenIds.has(qid)) return;
+    seenIds.add(qid);
+
+    const display = person.Nickname ? `${person.FullName} (${person.Nickname})` : person.FullName;
+    const currentAge = calculateAgeYears(person.BirthDate);
+    const options = buildYearOptions(birthYr);
+
+    questions.push({
+      id: qid,
+      mode: "birth-year",
+      target: person,
+      birthYear: birthYr,
+      options,
+      title: "🎮 Birth Year Puzzle",
+      prompt: `If the year today is ${currentYear}, what year was your ${relLabel} (${display}) born?`,
+      hints: [
+        `<strong>Person:</strong> ${escapeHtml(display)}`,
+        formatMonthDay(person.BirthDate) ? `<strong>Birthday:</strong> ${escapeHtml(formatMonthDay(person.BirthDate))}` : "",
+        currentAge !== null ? `<strong>Age in ${currentYear}:</strong> ${currentAge} years old` : ""
+      ].filter(Boolean)
+    });
+  });
+
+  return questions;
+}
+
+function buildNumberOptions(correctCount) {
+  const pool = new Set([correctCount]);
+  const offsets = shuffleArray([-3, -2, -1, 1, 2, 3, 4]);
+
+  for (const off of offsets) {
+    if (pool.size >= 4) break;
+    const cand = correctCount + off;
+    if (cand >= 1 && cand <= 25) pool.add(cand);
+  }
+
+  let next = correctCount + 1;
+  while (pool.size < 4) {
+    if (next >= 1 && next <= 25) pool.add(next);
+    next += 1;
+  }
+
+  return shuffleArray(Array.from(pool)).map(val => ({
+    id: `count-${val}`,
+    label: `${val} ${val === 1 ? "child" : "children"}`
+  }));
+}
+
+function buildBirthOrderOptions(correctIndex, totalSiblings) {
+  const allLabels = [];
+  for (let i = 0; i < totalSiblings; i++) {
+    allLabels.push(formatBirthOrderLabel(i, totalSiblings));
+  }
+
+  const correctLabel = formatBirthOrderLabel(correctIndex, totalSiblings);
+  const pool = new Set([correctLabel]);
+
+  for (const lbl of shuffleArray(allLabels)) {
+    if (pool.size >= 4) break;
+    pool.add(lbl);
+  }
+
+  const extraFallbacks = ["Panganay (1st)", "#2", "#3", "#4", "#5", "Bunso (#6)"];
+  for (const fb of extraFallbacks) {
+    if (pool.size >= 4) break;
+    pool.add(fb);
+  }
+
+  return shuffleArray(Array.from(pool)).map((lbl, idx) => ({
+    id: `order-${encodeURIComponent(lbl)}-${idx}`,
+    rawLabel: lbl,
+    label: lbl
+  }));
+}
+
+function buildAgeOptions(correctAge) {
+  const deltas = shuffleArray([-8, -5, -3, -2, -1, 1, 2, 3, 5, 8]);
+  const pool = new Set([correctAge]);
+
+  for (const d of deltas) {
+    if (pool.size >= 4) break;
+    const candidate = correctAge + d;
+    if (candidate >= 1 && candidate <= 120) {
+      pool.add(candidate);
+    }
+  }
+
+  let fallback = correctAge + 4;
+  while (pool.size < 4) {
+    if (fallback >= 1 && fallback <= 120) pool.add(fallback);
+    fallback += 1;
+  }
+
+  return shuffleArray(Array.from(pool)).map(val => ({
+    id: `age-${val}`,
+    age: val,
+    label: `${val} years old`
+  }));
+}
+
+function buildYearOptions(correctYear) {
+  const deltas = shuffleArray([-6, -4, -3, -2, -1, 1, 2, 3, 4, 6]);
+  const pool = new Set([correctYear]);
+
+  for (const d of deltas) {
+    if (pool.size >= 4) break;
+    const cand = correctYear + d;
+    if (cand >= 1850 && cand <= 2030) {
+      pool.add(cand);
+    }
+  }
+
+  let fallback = correctYear + 5;
+  while (pool.size < 4) {
+    if (fallback >= 1850 && fallback <= 2030) pool.add(fallback);
+    fallback += 1;
+  }
+
+  return shuffleArray(Array.from(pool)).map(yr => ({
+    id: `yr-${yr}`,
+    year: yr,
+    label: `Born in ${yr}`
+  }));
 }
 
 function splitCsvItems(val) {
@@ -1503,28 +1935,192 @@ function closeFamilyGame() {
   if (overlay) overlay.style.display = "none";
 }
 
+function pickFreshItem(items, keyFn) {
+  const fresh = items.filter(it => !gameState.recentIds.includes(keyFn(it)));
+  const pool = fresh.length ? fresh : items;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 function startNextGameRound() {
   const container = document.getElementById("game-content");
   if (!container) return;
 
+  const trickyQs = getTrickyViewerQuestions();
+  const childrenQs = getChildrenCountQuestions();
+  const orderQs = getBirthOrderQuestions();
   const playable = getPlayableMembers();
-  if (playable.length < 2 || allMembers.length < 2) {
+
+  const availableModes = [];
+  if (trickyQs.length) availableModes.push("tricky");
+  if (childrenQs.length) availableModes.push("children-count");
+  if (orderQs.length) availableModes.push("birth-order");
+  if (playable.length >= 2 && allMembers.length >= 2) availableModes.push("who");
+
+  if (!availableModes.length) {
     container.innerHTML = `
-      <h2 style="margin:0 0 8px;">🎮 Guess the Relative</h2>
-      <p class="modal-sub">Add a few more family details (like hobbies, sports, city, or occupation) to profiles so there are enough clues to play!</p>
+      <h2 style="margin:0 0 8px;">🎮 Family Trivia</h2>
+      <p class="modal-sub">Add more family details (like birthdates, hobbies, sports, or relationships) to unlock more rounds!</p>
       <button type="button" class="btn-primary full-width" onclick="closeFamilyGame()">Back to Tree</button>
     `;
     return;
   }
 
-  const freshPool = playable.filter(m => !gameState.recentIds.includes(m.MemberID));
-  const candidatePool = freshPool.length ? freshPool : playable;
-  const target = candidatePool[Math.floor(Math.random() * candidatePool.length)];
-
-  gameState.recentIds = [...gameState.recentIds.slice(-4), target.MemberID];
   gameState.round += 1;
   gameState.answered = false;
-  gameState.currentTarget = target;
+
+  const chosenMode = availableModes[(gameState.round - 1) % availableModes.length];
+
+  if (chosenMode === "tricky") {
+    const q = pickFreshItem(trickyQs, item => item.id);
+    gameState.recentIds = [...gameState.recentIds.slice(-5), q.id];
+
+    if (q.mode === "birth-year") {
+      gameState.currentTarget = {
+        ...q.target,
+        _gameMode: "birth-year",
+        _correctBirthYear: q.birthYear
+      };
+      gameState.options = q.options;
+    } else {
+      gameState.currentTarget = {
+        ...q.target,
+        _gameMode: "age",
+        _correctAge: q.age
+      };
+      gameState.options = buildAgeOptions(q.age);
+    }
+
+    container.innerHTML = `
+      <div class="game-header">
+        <div>
+          <h2 style="margin:0;">${q.title}</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • ${escapeHtml(q.prompt)}</div>
+        </div>
+        <div class="game-stats">
+          <span class="game-pill">⭐ ${gameState.score} pts</span>
+          <span class="game-pill">🔥 ${gameState.streak}</span>
+        </div>
+      </div>
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Hint</div>
+        <ul class="clue-list">
+          ${q.hints.map(h => `<li>${h}</li>`).join("")}
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${gameState.options.map(opt => `
+          <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
+            <span><strong>${escapeHtml(opt.label)}</strong></span>
+            <span class="game-opt-arrow">→</span>
+          </button>
+        `).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
+
+  if (chosenMode === "children-count") {
+    const q = pickFreshItem(childrenQs, item => item.id);
+    gameState.recentIds = [...gameState.recentIds.slice(-5), q.id];
+    gameState.currentTarget = {
+      ...q.target,
+      _gameMode: "children-count",
+      _correctCount: q.count,
+      _coupleLabel: q.coupleLabel
+    };
+    const options = buildNumberOptions(q.count);
+    gameState.options = options;
+
+    container.innerHTML = `
+      <div class="game-header">
+        <div>
+          <h2 style="margin:0;">🎮 Children Count</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • ${escapeHtml(q.prompt)}</div>
+        </div>
+        <div class="game-stats">
+          <span class="game-pill">⭐ ${gameState.score} pts</span>
+          <span class="game-pill">🔥 ${gameState.streak}</span>
+        </div>
+      </div>
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Context</div>
+        <ul class="clue-list">
+          <li><strong>Parent / Couple:</strong> ${escapeHtml(q.coupleLabel)}</li>
+          <li><strong>Branch Type:</strong> ${q.isRoot ? "Root Generation" : "Family Branch"}</li>
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${options.map(opt => `
+          <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
+            <span><strong>${escapeHtml(opt.label)}</strong></span>
+            <span class="game-opt-arrow">→</span>
+          </button>
+        `).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
+
+  if (chosenMode === "birth-order") {
+    const q = pickFreshItem(orderQs, item => item.id);
+    gameState.recentIds = [...gameState.recentIds.slice(-5), q.id];
+    const options = buildBirthOrderOptions(q.orderIndex, q.totalSiblings);
+    const correctOpt = options.find(o => o.rawLabel === q.correctOrderLabel) || options[0];
+
+    gameState.currentTarget = {
+      ...q.target,
+      _gameMode: "birth-order",
+      _correctOptionId: correctOpt.id,
+      _correctOrderLabel: q.correctOrderLabel,
+      _memberLabel: q.memberLabel,
+      _parentLabel: q.parentLabel
+    };
+    gameState.options = options;
+    const bdayMonthDay = formatMonthDay(q.target.BirthDate);
+
+    container.innerHTML = `
+      <div class="game-header">
+        <div>
+          <h2 style="margin:0;">🎮 Birth Order</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">Round ${gameState.round} • ${escapeHtml(q.prompt)}</div>
+        </div>
+        <div class="game-stats">
+          <span class="game-pill">⭐ ${gameState.score} pts</span>
+          <span class="game-pill">🔥 ${gameState.streak}</span>
+        </div>
+      </div>
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Clues</div>
+        <ul class="clue-list">
+          <li><strong>Parent / Couple:</strong> ${escapeHtml(q.parentLabel)}</li>
+          <li><strong>Total Siblings:</strong> ${q.totalSiblings}</li>
+          ${bdayMonthDay ? `<li><strong>Birthday:</strong> ${escapeHtml(bdayMonthDay)}</li>` : ""}
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${options.map(opt => `
+          <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
+            <span><strong>${escapeHtml(opt.label)}</strong></span>
+            <span class="game-opt-arrow">→</span>
+          </button>
+        `).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
+
+  const target = pickFreshItem(playable, item => `who-${item.MemberID}`);
+  gameState.recentIds = [...gameState.recentIds.slice(-5), `who-${target.MemberID}`];
+  gameState.currentTarget = { ...target, _gameMode: "who" };
 
   const distractors = shuffleArray(
     allMembers.filter(m => m.MemberID !== target.MemberID)
@@ -1548,13 +2144,13 @@ function startNextGameRound() {
     <div class="clue-box">
       <div class="section-label" style="margin-top:0;">Clues</div>
       <ul class="clue-list">
-        ${clues.map(c => `<li><strong>${c.label}:</strong> ${c.value}</li>`).join("")}
+        ${clues.map(c => `<li><strong>${escapeHtml(c.label)}:</strong> ${escapeHtml(c.value)}</li>`).join("")}
       </ul>
     </div>
 
     <div class="game-options">
       ${gameState.options.map(opt => {
-        const sub = opt.Nickname ? `<span class="game-opt-nick">"${opt.Nickname}"</span>` : "";
+        const sub = opt.Nickname ? `<span class="game-opt-nick">"${escapeHtml(opt.Nickname)}"</span>` : "";
         return `
           <button
             type="button"
@@ -1562,7 +2158,7 @@ function startNextGameRound() {
             data-option-id="${opt.MemberID}"
             onclick="submitGameGuess('${opt.MemberID}')"
           >
-            <span><strong>${opt.FullName}</strong> ${sub}</span>
+            <span><strong>${escapeHtml(opt.FullName)}</strong> ${sub}</span>
             <span class="game-opt-arrow">→</span>
           </button>
         `;
@@ -1578,7 +2174,15 @@ function submitGameGuess(chosenId) {
   gameState.answered = true;
 
   const target = gameState.currentTarget;
-  const isCorrect = chosenId === target.MemberID;
+  const mode = target._gameMode;
+
+  let correctOptionId = target.MemberID;
+  if (mode === "age") correctOptionId = `age-${target._correctAge}`;
+  if (mode === "birth-year") correctOptionId = `yr-${target._correctBirthYear}`;
+  if (mode === "children-count") correctOptionId = `count-${target._correctCount}`;
+  if (mode === "birth-order") correctOptionId = target._correctOptionId;
+
+  const isCorrect = chosenId === correctOptionId;
 
   if (isCorrect) {
     gameState.streak += 1;
@@ -1590,7 +2194,7 @@ function submitGameGuess(chosenId) {
   document.querySelectorAll(".game-option-btn").forEach(btn => {
     const id = btn.getAttribute("data-option-id");
     btn.disabled = true;
-    if (id === target.MemberID) {
+    if (id === correctOptionId) {
       btn.classList.add("correct");
     } else if (id === chosenId && !isCorrect) {
       btn.classList.add("wrong");
@@ -1600,13 +2204,34 @@ function submitGameGuess(chosenId) {
   const feedback = document.getElementById("game-feedback");
   if (feedback) {
     const label = target.Nickname ? `${target.FullName} (${target.Nickname})` : target.FullName;
+    let message = "";
+
+    if (mode === "age") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(label)} is <strong>${target._correctAge} years old</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(label)} is <strong>${target._correctAge} years old</strong>.`;
+    } else if (mode === "birth-year") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(label)} was born in <strong>${target._correctBirthYear}</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(label)} was born in <strong>${target._correctBirthYear}</strong>.`;
+    } else if (mode === "children-count") {
+      const noun = target._correctCount === 1 ? "child" : "children";
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(target._coupleLabel)} has <strong>${target._correctCount} ${noun}</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(target._coupleLabel)} has <strong>${target._correctCount} ${noun}</strong>.`;
+    } else if (mode === "birth-order") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(target._memberLabel)} is <strong>${escapeHtml(target._correctOrderLabel)}</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(target._memberLabel)} is <strong>${escapeHtml(target._correctOrderLabel)}</strong>.`;
+    } else {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> That's <strong>${escapeHtml(label)}</strong>.`
+        : `<strong>Not quite!</strong> It was <strong>${escapeHtml(label)}</strong>.`;
+    }
+
     feedback.style.display = "block";
     feedback.innerHTML = `
-      <div style="margin-bottom:10px;">
-        ${isCorrect
-          ? `<strong>Spot on!</strong> That's <strong>${label}</strong>.`
-          : `<strong>Not quite!</strong> It was <strong>${label}</strong>.`}
-      </div>
+      <div style="margin-bottom:10px;">${message}</div>
       <div class="game-footer-actions">
         <button type="button" class="btn-secondary" onclick="locateGameWinnerOnTree('${target.MemberID}')">🌲 Show on Tree</button>
         <button type="button" class="btn-primary" onclick="startNextGameRound()">Next Round →</button>
