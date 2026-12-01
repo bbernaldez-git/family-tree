@@ -1537,15 +1537,23 @@ function getParentsOf(person) {
 
 function getDirectChildrenOf(parentPerson) {
   if (!parentPerson) return [];
+
   const spouses = getSpousesOf(parentPerson);
   const parentGroupIds = new Set([
     parentPerson.MemberID,
-    ...spouses.map(s => s.MemberID),
-    ...(parentPerson.RelatedToID ? [parentPerson.RelatedToID] : [])
+    ...spouses.map(s => s.MemberID).filter(Boolean)
   ]);
 
+  const seenChildIds = new Set();
+
   return allMembers
-    .filter(m => m.Role === "Descendant" && parentGroupIds.has(m.RelatedToID))
+    .filter(m => {
+      if (m.Role !== "Descendant") return false;
+      if (!parentGroupIds.has(m.RelatedToID)) return false;
+      if (!m.MemberID || seenChildIds.has(m.MemberID)) return false;
+      seenChildIds.add(m.MemberID);
+      return true;
+    })
     .sort(compareBirthDates);
 }
 
@@ -1803,12 +1811,6 @@ function buildBirthOrderOptions(correctIndex, totalSiblings) {
   for (const lbl of shuffleArray(allLabels)) {
     if (pool.size >= 4) break;
     pool.add(lbl);
-  }
-
-  const extraFallbacks = ["Panganay (1st)", "#2", "#3", "#4", "#5", "Bunso (#6)"];
-  for (const fb of extraFallbacks) {
-    if (pool.size >= 4) break;
-    pool.add(fb);
   }
 
   return shuffleArray(Array.from(pool)).map((lbl, idx) => ({
