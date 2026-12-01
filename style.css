@@ -288,10 +288,6 @@ button {
   transition: transform 0.15s ease;
 }
 
-/* Clear vertical breathing room above cards & top badges:
-   - Horizontal sibling line sits at top: 10px
-   - Vertical drop to each child ends at top: 32px (10px + 22px)
-   - Padding-top: 72px leaves a 40px gap down to card + top badges */
 .tree-root ul {
   position: relative;
   display: inline-flex;
@@ -313,7 +309,6 @@ button {
   padding: 0 20px;
 }
 
-/* Stem from parent couple down into the children's horizontal connector line */
 .tree-root ul ul::before {
   content: "";
   position: absolute;
@@ -325,7 +320,6 @@ button {
   transform: translateX(-50%);
 }
 
-/* Horizontal bar + vertical drop to each sibling card/couple */
 .tree-root ul li::before,
 .tree-root ul li::after {
   content: "";
@@ -345,7 +339,6 @@ button {
   border-left: 2.5px solid var(--line);
 }
 
-/* Single child (only-child) straight vertical connector with clear gap above card */
 .tree-root ul li:only-child {
   padding-top: 72px;
 }
@@ -396,7 +389,6 @@ button {
   margin: 10px auto 0;
 }
 
-/* Stem extending below a couple group when they have descendants */
 .couple-group:has(+ ul)::after {
   content: "";
   position: absolute;
@@ -567,7 +559,7 @@ button {
 }
 
 /* ==========================================
-   7. OVERLAYS, DRAWER & FORM MODAL
+   7. OVERLAYS, DRAWER & STEP WIZARD FORM
    ========================================== */
 .overlay {
   position: fixed;
@@ -586,6 +578,7 @@ button {
   width: 100%;
   max-width: 520px;
   max-height: 88vh;
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--surface);
   color: var(--ink);
@@ -702,12 +695,13 @@ button {
 
 .role-toggle {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 14px;
 }
 
 .role-btn {
+  min-width: 0;
   padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -715,6 +709,9 @@ button {
   color: var(--ink);
   font-size: 0.84rem;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .role-btn.active {
@@ -723,11 +720,16 @@ button {
   border-color: var(--primary);
 }
 
+.form-step {
+  min-width: 0;
+}
+
 .form-group {
   display: flex;
   flex-direction: column;
   gap: 5px;
   margin-bottom: 12px;
+  min-width: 0;
 }
 
 .form-group label {
@@ -738,6 +740,9 @@ button {
 
 .form-group input,
 .form-group select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 9px 11px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -746,9 +751,15 @@ button {
   font-size: 0.88rem;
 }
 
+.form-group input[type="file"] {
+  border-radius: 12px;
+  padding: 7px 10px;
+  font-size: 0.8rem;
+}
+
 .form-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -772,6 +783,55 @@ button {
   background: var(--primary-light);
 }
 
+.wizard-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+button.wizard-step-pill {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+button.wizard-step-pill.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+button.wizard-step-pill.done {
+  background: var(--primary-light);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.wizard-nav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.wizard-nav .btn-secondary {
+  margin-right: auto;
+}
+
 .qr-card {
   text-align: center;
 }
@@ -782,7 +842,148 @@ button {
   padding: 14px 0 6px;
 }
 
+/* ==========================================
+   8. FAMILY TRIVIA GAME MODAL
+   ========================================== */
+.game-card {
+  max-width: 540px;
+}
+
+.game-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-right: 36px;
+  margin-bottom: 14px;
+}
+
+.game-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.game-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.clue-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.clue-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.game-options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.game-option-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.88rem;
+  transition: transform 0.1s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.game-option-btn:hover:not(:disabled) {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.game-option-btn:disabled {
+  cursor: default;
+  opacity: 0.92;
+}
+
+.game-option-btn.correct {
+  background: var(--primary-light);
+  border-color: var(--primary);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.game-option-btn.wrong {
+  background: rgba(220, 38, 38, 0.12);
+  border-color: #dc2626;
+  color: var(--ink);
+}
+
+.game-opt-nick {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin-left: 4px;
+}
+
+.game-opt-arrow {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.game-feedback {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+
+.game-footer-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 600px) {
+  .overlay {
+    padding: 10px;
+  }
+
+  .drawer-card,
+  .modal-card {
+    padding: 16px;
+    border-radius: 14px;
+  }
+
+  button.wizard-step-pill {
+    padding: 6px 5px;
+    font-size: 0.7rem;
+  }
+
+  .role-btn {
+    padding: 8px 6px;
+    font-size: 0.76rem;
+  }
+
   .topbar {
     padding: 8px 10px;
     gap: 6px;
