@@ -537,7 +537,7 @@ button {
 }
 
 /* ==========================================
-   8. MODALS, DRAWERS, WIZARD & TRIVIA GAME
+   8. MODALS, RIGHT DRAWER, WIZARD & TRIVIA GAME
    ========================================== */
 .modal-overlay {
   display: none;
@@ -563,6 +563,39 @@ button {
   border-radius: 18px;
   padding: 20px;
   box-shadow: var(--shadow-md);
+}
+
+/* Right-side profile drawer on desktop */
+#profile-overlay.modal-overlay {
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 0;
+}
+
+#profile-overlay .modal-card,
+#profile-drawer-content {
+  width: min(420px, 100vw);
+  max-width: 420px;
+  height: 100%;
+  max-height: 100vh;
+  border-radius: 18px 0 0 18px;
+}
+
+@media (max-width: 640px) {
+  #profile-overlay.modal-overlay {
+    justify-content: center;
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  #profile-overlay .modal-card,
+  #profile-drawer-content {
+    width: 100%;
+    max-width: 100%;
+    max-height: 85vh;
+    height: auto;
+    border-radius: 18px 18px 0 0;
+  }
 }
 
 .close-drawer {
