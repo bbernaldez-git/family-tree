@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
-  <title>Bernaldez Family Tree &amp; Directory</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bernaldez Family Tree & Directory</title>
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <script src="app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -14,187 +15,199 @@
       <span id="header-title">Bernaldez Family Tree</span>
     </div>
     <div class="header-actions">
-      <button type="button" id="theme-toggle-btn" class="btn-secondary" onclick="toggleTheme()" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">🌙</button>
-      <button type="button" class="btn-secondary" onclick="openQrModal()">📱 QR</button>
-      <button type="button" class="btn-primary" onclick="openJoinForm(false)">+ Join Tree</button>
+      <button type="button" id="theme-toggle-btn" class="btn-secondary" onclick="toggleTheme()" title="Switch to dark mode" aria-label="Switch to dark mode">🌙</button>
+      <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Play Game</button>
+      <button type="button" class="btn-secondary" onclick="openQrModal()">QR</button>
+      <button type="button" class="btn-primary" onclick="openJoinForm()">+ Join Tree</button>
     </div>
   </header>
 
-  <div id="dyk-banner" class="dyk-banner" style="display: none;">
-    <span id="dyk-text"></span>
+  <div id="dyk-banner" class="dyk-banner" style="display:none;">
+    <div id="dyk-text"></div>
     <div class="dyk-controls">
-      <button type="button" onclick="generateDidYouKnow()" title="Next fact">↻</button>
-      <button type="button" onclick="document.getElementById('dyk-banner').style.display='none'" title="Dismiss">×</button>
+      <button type="button" onclick="generateDidYouKnow()" title="Another fact" aria-label="Another fact">↻</button>
+      <button type="button" onclick="document.getElementById('dyk-banner').style.display='none'" title="Hide" aria-label="Hide">×</button>
     </div>
   </div>
 
   <div class="search-wrap">
     <input
-      type="text"
+      type="search"
       id="search-input"
       placeholder="Search name, nickname, hobby, sport..."
       oninput="handleSearch(this.value)"
+      autocomplete="off"
     />
-    <div id="search-results" class="search-results" style="display: none;"></div>
+    <div id="search-results" class="search-results" style="display:none;"></div>
   </div>
 
   <div id="loader" class="loader">Loading family tree...</div>
 
-  <main class="tree-viewport">
+  <main class="tree-viewport" onclick="document.getElementById('search-results').style.display='none'">
     <div id="tree-canvas" class="tree-canvas">
       <div id="tree-root" class="tree-root"></div>
     </div>
   </main>
 
   <div class="zoom-controls">
-    <button type="button" onclick="adjustZoom(0.2)" title="Zoom in">+</button>
-    <button type="button" onclick="resetZoom()" title="Reset zoom">1:1</button>
-    <button type="button" onclick="adjustZoom(-0.2)" title="Zoom out">−</button>
+    <button type="button" onclick="adjustZoom(0.15)" title="Zoom in" aria-label="Zoom in">+</button>
+    <button type="button" onclick="resetZoom()" title="Reset zoom" aria-label="Reset zoom">1:1</button>
+    <button type="button" onclick="adjustZoom(-0.15)" title="Zoom out" aria-label="Zoom out">−</button>
   </div>
 
-  <!-- PROFILE DRAWER -->
-  <div id="profile-overlay" class="overlay" style="display: none;" onclick="closeOverlay(event, 'profile-overlay')">
+  <!-- Profile / Login Drawer Overlay -->
+  <div id="profile-overlay" class="overlay" style="display:none;" onclick="closeOverlay(event, 'profile-overlay')">
     <div id="profile-drawer-content" class="drawer-card" onclick="event.stopPropagation()"></div>
   </div>
 
-  <!-- ADD / EDIT MEMBER MODAL -->
-  <div id="form-overlay" class="overlay" style="display: none;" onclick="closeOverlay(event, 'form-overlay')">
+  <!-- Step-by-Step Join / Edit Form Modal -->
+  <div id="form-overlay" class="overlay" style="display:none;" onclick="closeOverlay(event, 'form-overlay')">
     <div class="modal-card" onclick="event.stopPropagation()">
       <button type="button" class="close-drawer" onclick="document.getElementById('form-overlay').style.display='none'">×</button>
-      <h2 id="form-heading">Join the Family Tree</h2>
-      <p id="form-sub" class="modal-sub">Add yourself so relatives can connect with you.</p>
+      <h2 id="form-heading" style="margin:0 0 4px;">Join the Family Tree</h2>
+      <p id="form-sub" class="modal-sub">Add yourself step by step. Sensitive details and PIN are optional.</p>
 
       <form id="join-form" onsubmit="submitMember(event)">
         <input type="hidden" id="EditMemberID" value="" />
 
-        <div class="form-group" id="lineage-group">
-          <label id="lineage-label" for="LineageBranch">Whose descendant are you? (Children of Monica &amp; Lolo) *</label>
-          <select id="LineageBranch" onchange="onLineageBranchChange()" required>
-            <option value="">-- Select whose descendant you are --</option>
-          </select>
+        <div class="wizard-progress">
+          <button type="button" class="wizard-step-pill active" data-step-indicator="1" onclick="jumpToFormStep(1)">1. Connection</button>
+          <button type="button" class="wizard-step-pill" data-step-indicator="2" onclick="jumpToFormStep(2)">2. Basics</button>
+          <button type="button" class="wizard-step-pill" data-step-indicator="3" onclick="jumpToFormStep(3)">3. Details</button>
         </div>
 
-        <div class="form-group" id="passkey-group" style="display: none;">
-          <label for="FamilyPasscode">Family Passkey (Members Only)</label>
-          <input type="password" id="FamilyPasscode" placeholder="Enter family passkey" />
-        </div>
-
-        <div id="role-toggle-wrap" class="role-toggle">
-          <button type="button" id="btn-role-child" class="role-btn active" onclick="setRole('Descendant')">🌱 Child / Descendant</button>
-          <button type="button" id="btn-role-spouse" class="role-btn" onclick="setRole('Spouse')">💍 Spouse / Partner</button>
-        </div>
-
-        <div class="form-group" id="relation-group">
-          <label id="relation-label" for="RelatedToID">Who is your Parent in this family? *</label>
-          <input
-            type="text"
-            placeholder="Type name to filter..."
-            oninput="filterRelativeDropdown(this.value, document.getElementById('EditMemberID').value)"
-          />
-          <select id="RelatedToID" required></select>
-        </div>
-
-        <div class="form-group">
-          <label for="FullName">Full Name *</label>
-          <input type="text" id="FullName" required />
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label for="Nickname">Nickname (shown under name)</label>
-            <input type="text" id="Nickname" />
+        <!-- STEP 1: Role & Lineage -->
+        <div class="form-step" data-step="1">
+          <div id="role-toggle-wrap" class="role-toggle">
+            <button type="button" id="btn-role-child" class="role-btn active" onclick="setRole('Descendant')">🌱 Child / Descendant</button>
+            <button type="button" id="btn-role-spouse" class="role-btn" onclick="setRole('Spouse')">💍 Spouse / Partner</button>
           </div>
-          <div class="form-group">
-            <label for="Gender">Gender</label>
-            <select id="Gender">
-              <option value="Female">Female</option>
-              <option value="Male">Male</option>
-            </select>
+
+          <div id="lineage-group" class="form-group">
+            <label for="LineageBranch">Whose descendant are you? (Optional filter)</label>
+            <select id="LineageBranch" onchange="onLineageBranchChange()"></select>
+          </div>
+
+          <div id="relation-group" class="form-group">
+            <label id="relation-label" for="RelatedToID">Who is your Parent in this family? *</label>
+            <input type="text" placeholder="Type name to filter..." oninput="filterRelativeDropdown(this.value)" style="margin-bottom:6px;" />
+            <select id="RelatedToID"></select>
           </div>
         </div>
 
-        <div class="form-row">
+        <!-- STEP 2: Name, Birthdate & Photo -->
+        <div class="form-step" data-step="2" style="display:none;">
           <div class="form-group">
-            <label for="BirthDate">Birthdate</label>
-            <input type="date" id="BirthDate" />
+            <label for="FullName">Full Name *</label>
+            <input type="text" id="FullName" placeholder="e.g., Juan Dela Cruz" />
           </div>
-          <div class="form-group">
-            <label id="photo-label" for="PhotoFile">Profile Photo</label>
-            <input type="file" id="PhotoFile" accept="image/*" />
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="Nickname">Nickname (Optional)</label>
+              <input type="text" id="Nickname" placeholder="e.g., Berns" />
+            </div>
+            <div class="form-group">
+              <label for="Gender">Gender</label>
+              <select id="Gender">
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </div>
           </div>
-        </div>
 
-        <div class="form-group">
-          <label for="Occupation">Occupation / Role</label>
-          <input type="text" id="Occupation" />
-        </div>
-
-        <div class="form-group">
-          <label for="Hobbies">Hobbies (comma-separated)</label>
-          <input type="text" id="Hobbies" placeholder="e.g., Gardening, Coffee brewing" />
-          <div id="hobby-chips" class="chip-row"></div>
-        </div>
-
-        <div class="form-group">
-          <label for="Sports">Sports (comma-separated)</label>
-          <input type="text" id="Sports" placeholder="e.g., Golf, Tennis, Basketball" />
-          <div id="sport-chips" class="chip-row"></div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label for="Phone">Mobile Number</label>
-            <input type="tel" id="Phone" placeholder="+63 917..." />
-          </div>
-          <div class="form-group">
-            <label for="City">City / Location</label>
-            <input type="text" id="City" placeholder="e.g., Bato, Camarines Sur" />
+          <div class="form-row">
+            <div class="form-group">
+              <label for="BirthDate">Birthdate (Optional)</label>
+              <input type="date" id="BirthDate" />
+            </div>
+            <div class="form-group">
+              <label id="photo-label" for="PhotoFile">Profile Photo (Optional)</label>
+              <input type="file" id="PhotoFile" accept="image/*" />
+            </div>
           </div>
         </div>
 
-        <div class="form-group">
-          <label for="Email">Email Address</label>
-          <input type="email" id="Email" placeholder="name@email.com" />
-        </div>
-
-        <div class="form-row">
+        <!-- STEP 3: Optional Interests, Contact & PIN -->
+        <div class="form-step" data-step="3" style="display:none;">
           <div class="form-group">
-            <label for="SocialFB">Facebook Username/Link</label>
-            <input type="text" id="SocialFB" placeholder="username" />
+            <label for="Occupation">Occupation / Role (Optional)</label>
+            <input type="text" id="Occupation" placeholder="e.g., Engineer, Student, Teacher" />
           </div>
+
           <div class="form-group">
-            <label for="SocialIG">Instagram Handle</label>
-            <input type="text" id="SocialIG" placeholder="@handle" />
+            <label for="Hobbies">Hobbies (Optional — comma separated)</label>
+            <input type="text" id="Hobbies" placeholder="e.g., Cooking, Gardening, Gaming" />
+            <div id="hobby-chips" class="chip-row"></div>
+          </div>
+
+          <div class="form-group">
+            <label for="Sports">Sports (Optional — comma separated)</label>
+            <input type="text" id="Sports" placeholder="e.g., Basketball, Volleyball, Running" />
+            <div id="sport-chips" class="chip-row"></div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="City">City / Area (Optional)</label>
+              <input type="text" id="City" placeholder="Optional" />
+            </div>
+            <div class="form-group">
+              <label for="Phone">Phone Number (Optional)</label>
+              <input type="tel" id="Phone" placeholder="Optional" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="Email">Email (Optional)</label>
+              <input type="email" id="Email" placeholder="Optional" />
+            </div>
+            <div id="pin-group" class="form-group">
+              <label for="MemberPin">PIN (Optional — 4–8 digits)</label>
+              <input type="password" id="MemberPin" inputmode="numeric" pattern="[0-9]{4,8}" placeholder="Optional PIN" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="SocialFB">Facebook (Optional)</label>
+              <input type="text" id="SocialFB" placeholder="Optional" />
+            </div>
+            <div class="form-group">
+              <label for="SocialIG">Instagram (Optional)</label>
+              <input type="text" id="SocialIG" placeholder="Optional" />
+            </div>
           </div>
         </div>
 
-        <div class="form-group" id="pin-group">
-          <label for="MemberPin">Create PIN (4–8 digits) *</label>
-          <input
-            type="password"
-            id="MemberPin"
-            inputmode="numeric"
-            pattern="[0-9]{4,8}"
-            placeholder="Create a 4–8 digit PIN"
-            autocomplete="new-password"
-          />
-        </div>
+        <div id="wizard-error" style="color:#dc2626;font-size:0.82rem;margin:6px 0 10px;min-height:18px;"></div>
 
-        <button type="submit" id="submit-btn" class="btn-primary full-width">✓ Save to Family Tree</button>
+        <div class="wizard-nav">
+          <button type="button" id="wizard-prev-btn" class="btn-secondary" onclick="prevFormStep()" style="display:none;">← Back</button>
+          <button type="button" id="wizard-next-btn" class="btn-primary" onclick="nextFormStep()">Next →</button>
+          <button type="submit" id="submit-btn" class="btn-primary" style="display:none;">✓ Save to Family Tree</button>
+        </div>
       </form>
     </div>
   </div>
 
-  <!-- QR MODAL -->
-  <div id="qr-overlay" class="overlay" style="display: none;" onclick="closeOverlay(event, 'qr-overlay')">
-    <div class="modal-card qr-card" onclick="event.stopPropagation()">
-      <button type="button" class="close-drawer" onclick="document.getElementById('qr-overlay').style.display='none'">×</button>
-      <h2>Scan to Join Family Tree</h2>
-      <p class="modal-sub">Share this QR code so relatives can select their line and join.</p>
-      <div id="qrcode-box" class="qrcode-box"></div>
+  <!-- Family Trivia Game Modal -->
+  <div id="game-overlay" class="overlay" style="display:none;" onclick="closeOverlay(event, 'game-overlay')">
+    <div class="modal-card game-card" onclick="event.stopPropagation()">
+      <button type="button" class="close-drawer" onclick="closeFamilyGame()">×</button>
+      <div id="game-content"></div>
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <!-- QR Code Modal -->
+  <div id="qr-overlay" class="overlay" style="display:none;" onclick="closeOverlay(event, 'qr-overlay')">
+    <div class="modal-card qr-card" onclick="event.stopPropagation()">
+      <button type="button" class="close-drawer" onclick="document.getElementById('qr-overlay').style.display='none'">×</button>
+      <h2 style="margin:0 0 4px;">Scan to Join</h2>
+      <p class="modal-sub">Share this QR code with family members to add their profile.</p>
+      <div id="qrcode-box" class="qrcode-box"></div>
+    </div>
+  </div>
 </body>
 </html>
