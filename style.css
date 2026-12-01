@@ -469,6 +469,28 @@ button {
   border-color: var(--branch-6-border);
 }
 
+/* Deceased / Memorial Card Styling */
+.member-card.is-deceased {
+  border-style: dashed;
+  opacity: 0.93;
+}
+
+.member-card.is-deceased .avatar {
+  filter: grayscale(40%);
+}
+
+.memorial-chip {
+  margin-top: 6px;
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
 .avatar {
   width: 52px;
   height: 52px;
@@ -630,6 +652,10 @@ button {
   flex-shrink: 0;
 }
 
+.profile-avatar.deceased-avatar {
+  filter: grayscale(40%);
+}
+
 .profile-title h2 {
   margin: 0;
   font-size: 1.2rem;
@@ -641,11 +667,34 @@ button {
   margin-top: 2px;
 }
 
+.profile-memorial-badge {
+  margin-top: 6px;
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
 .profile-meta {
   color: var(--muted);
   font-size: 0.82rem;
   margin-top: 4px;
   line-height: 1.4;
+}
+
+.profile-tribute {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border-left: 3px solid var(--muted);
+  font-size: 0.84rem;
+  font-style: italic;
+  color: var(--ink);
 }
 
 .action-row {
