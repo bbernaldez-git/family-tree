@@ -9,11 +9,13 @@ const CONFIG = {
 };
 
 const THEME_STORAGE_KEY = "family_tree_theme";
+const FILTER_STORAGE_KEY = "family_tree_filter";
 const BRANCH_TONE_COUNT = 6;
 const TOTAL_FORM_STEPS = 3;
 const MAX_GAME_ROUNDS = 10;
 
 let allMembers = [];
+let activeTreeFilter = "all";
 let selectedRole = "Descendant";
 let currentZoom = 1;
 let currentFormStep = 1;
@@ -34,7 +36,7 @@ let gameState = {
 };
 
 // ==========================================
-// 2. THEME, DATE FORMATTING & INITIALIZATION
+// 2. THEME, FILTER, DATE FORMATTING & INITIALIZATION
 // ==========================================
 function getPreferredTheme() {
   const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -60,6 +62,28 @@ function toggleTheme() {
   const next = current === "dark" ? "light" : "dark";
   localStorage.setItem(THEME_STORAGE_KEY, next);
   applyTheme(next);
+}
+
+function setTreeFilter(filterMode) {
+  const valid = ["all", "living", "deceased"];
+  activeTreeFilter = valid.includes(filterMode) ? filterMode : "all";
+  try {
+    sessionStorage.setItem(FILTER_STORAGE_KEY, activeTreeFilter);
+  } catch (e) {}
+
+  document.querySelectorAll("#tree-filter-bar .filter-pill").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-filter") === activeTreeFilter);
+  });
+
+  renderTree();
+}
+
+function matchesActiveTreeFilter(member) {
+  if (!member) return false;
+  const deceased = isDeceased(member);
+  if (activeTreeFilter === "living") return !deceased;
+  if (activeTreeFilter === "deceased") return deceased;
+  return true;
 }
 
 function syncMobileSearchActions() {
@@ -162,11 +186,17 @@ function formatMonthDay(dateStr) {
 }
 
 function getBirthYear(birthDateStr) {
-  const clean = formatBirthDate(birthDateStr);
+  if (!birthDateStr) return null;
+  const raw = String(birthDateStr).trim();
+  if (/^\d{4}$/.test(raw)) {
+    const yr = Number(raw);
+    return yr >= 1800 && yr <= 2100 ? yr : null;
+  }
+  const clean = formatBirthDate(raw);
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
   if (!match) return null;
   const yr = Number(match[1]);
-  return yr >= 1850 && yr <= 2100 ? yr : null;
+  return yr >= 1800 && yr <= 2100 ? yr : null;
 }
 
 function getPassedDateRaw(member) {
@@ -180,6 +210,16 @@ function getPassedDateRaw(member) {
   ).trim();
 }
 
+function getPassedYear(member) {
+  const raw = getPassedDateRaw(member);
+  if (!raw) return null;
+  if (/^\d{4}$/.test(raw)) {
+    const yr = Number(raw);
+    return yr >= 1800 && yr <= 2100 ? yr : null;
+  }
+  return getBirthYear(raw);
+}
+
 function formatPassedDate(member) {
   const raw = getPassedDateRaw(member);
   if (!raw) return "";
@@ -189,6 +229,15 @@ function formatPassedDate(member) {
   const yr = getBirthYear(formatted);
   if (md && yr) return `${md}, ${yr}`;
   return md || formatted || raw;
+}
+
+function formatLifespanBadge(member) {
+  const birthYr = getBirthYear(member.BirthDate);
+  const passedYr = getPassedYear(member);
+  if (birthYr && passedYr) return `${birthYr}–${passedYr}`;
+  if (passedYr) return `Passed ${passedYr}`;
+  const passedFormatted = formatPassedDate(member);
+  return passedFormatted || "In Loving Memory";
 }
 
 function isDeceased(member) {
@@ -225,6 +274,15 @@ function escapeHtml(str) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   applyTheme(getPreferredTheme());
+  try {
+    const savedFilter = sessionStorage.getItem(FILTER_STORAGE_KEY);
+    if (savedFilter) activeTreeFilter = savedFilter;
+  } catch (e) {}
+
+  document.querySelectorAll("#tree-filter-bar .filter-pill").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-filter") === activeTreeFilter);
+  });
+
   const titleEl = document.getElementById("header-title");
   if (titleEl) titleEl.textContent = CONFIG.FAMILY_NAME;
   syncMobileSearchActions();
@@ -259,7 +317,9 @@ async function fetchMembers() {
         Nickname: String(m.Nickname || "").trim(),
         BirthDate: formatBirthDate(m.BirthDate),
         PassedDate: getPassedDateRaw(m),
-        MemorialNote: String(m.MemorialNote || m.Tribute || "").trim()
+        MemorialNote: String(m.MemorialNote || m.Tribute || "").trim(),
+        LifeBio: String(m.LifeBio || m.Bio || m.Memories || "").trim(),
+        PhotoCaption: String(m.PhotoCaption || m.Caption || "").trim()
       }));
 
     if (viewerId && !allMembers.some(m => m.MemberID === viewerId)) {
@@ -286,7 +346,7 @@ async function fetchMembers() {
 }
 
 // ==========================================
-// 3. TREE RENDERING ENGINE (WITH BIRTH ORDER, BRANCH COLORING & MEMORIAL SUPPORT)
+// 3. TREE RENDERING ENGINE (WITH BIRTH ORDER, BRANCH COLORING, FILTER & MEMORIAL SUPPORT)
 // ==========================================
 function parseBirthDateValue(dateStr) {
   const clean = formatBirthDate(dateStr);
@@ -323,8 +383,20 @@ function renderTree() {
   }
 
   const roots = allMembers.filter(m => m.Role === "Root" || !m.RelatedToID);
-  const html = `<ul>${roots.map((root, idx) => buildBranchHTML(root, null, null, idx)).join("")}</ul>`;
-  container.innerHTML = html;
+  const branchesHtml = roots
+    .map((root, idx) => buildBranchHTML(root, null, null, idx))
+    .filter(Boolean)
+    .join("");
+
+  if (!branchesHtml) {
+    const emptyLabel = activeTreeFilter === "deceased"
+      ? "No memorial entries marked as deceased yet."
+      : "No living entries match this filter.";
+    container.innerHTML = `<p style='padding:40px; color:var(--muted);'>${emptyLabel}</p>`;
+    return;
+  }
+
+  container.innerHTML = `<ul>${branchesHtml}</ul>`;
 }
 
 function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex = 0) {
@@ -339,22 +411,32 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
       ? (activeTone || getBranchToneIndex(person.MemberID, siblingIndex))
       : activeTone;
 
-  let nodeHTML = `<div class="couple-group">`;
-  nodeHTML += buildCardHTML(person, birthOrderInfo, personTone);
-  spouses.forEach(sp => {
-    nodeHTML += `<div class="couple-link"></div>` + buildCardHTML(sp, null, personTone);
-  });
-  nodeHTML += `</div>`;
-
-  let childrenHTML = "";
-  if (children.length > 0) {
-    childrenHTML = `<ul>${children.map((child, idx) => {
+  const childBranches = children
+    .map((child, idx) => {
       const orderMeta = children.length > 1 ? { index: idx, total: children.length } : null;
       const childTone = activeTone || getBranchToneIndex(child.MemberID, idx);
       return buildBranchHTML(child, orderMeta, childTone, idx);
-    }).join("")}</ul>`;
+    })
+    .filter(Boolean);
+
+  const visibleSpouses = spouses.filter(matchesActiveTreeFilter);
+  const personMatches = matchesActiveTreeFilter(person);
+
+  if (!personMatches && visibleSpouses.length === 0 && childBranches.length === 0) {
+    return "";
   }
 
+  let nodeHTML = `<div class="couple-group">`;
+  if (personMatches) {
+    nodeHTML += buildCardHTML(person, birthOrderInfo, personTone);
+  }
+  visibleSpouses.forEach(sp => {
+    const needsConnector = personMatches || nodeHTML.includes("member-card");
+    nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null, personTone);
+  });
+  nodeHTML += `</div>`;
+
+  const childrenHTML = childBranches.length > 0 ? `<ul>${childBranches.join("")}</ul>` : "";
   return `<li>${nodeHTML}${childrenHTML}</li>`;
 }
 
@@ -390,7 +472,7 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const safeId = String(m.MemberID).replace(/'/g, "\\'");
   const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
   const deceasedAttr = deceased ? `data-deceased="true"` : "";
-  const passedLabel = deceased ? (formatPassedDate(m) || "Passed") : "";
+  const passedLabel = deceased ? formatLifespanBadge(m) : "";
 
   return `
     <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
@@ -548,6 +630,24 @@ function getRelationshipLabel(me, other) {
   if (myGrandparent && myGrandparent === otherParent) return other.Gender === "Female" ? "Tita / Aunt" : "Tito / Uncle";
   if (myGrandparent && myGrandparent === otherGrandparent) return "Cousin";
   return "relative";
+}
+
+function getFamilyRoleSummary(member) {
+  if (!member) return "";
+  if (member.Role === "Root" || !member.RelatedToID) {
+    return member.Gender === "Female" ? "Family Root Matriarch" : "Family Root Patriarch";
+  }
+  if (member.Role === "Spouse") {
+    const partner = allMembers.find(m => m.MemberID === member.RelatedToID);
+    const partnerName = partner ? (partner.Nickname || partner.FullName) : "a family member";
+    return `Spouse / Partner of ${partnerName}`;
+  }
+  const parents = getParentsOf(member);
+  if (parents.length > 0) {
+    const parentNames = parents.map(p => p.Nickname || p.FullName).join(" & ");
+    return `Child of ${parentNames}`;
+  }
+  return "Bernaldez Descendant";
 }
 
 // ==========================================
@@ -977,6 +1077,11 @@ function centerOnPrimitivoAndMonica(shouldOpenProfile = false, scrollBehavior = 
 }
 
 function focusMember(memberId, shouldOpenProfile = true) {
+  const target = allMembers.find(m => m.MemberID === memberId);
+  if (target && !matchesActiveTreeFilter(target)) {
+    setTreeFilter("all");
+  }
+
   const node = document.getElementById(`node-${memberId}`);
   if (node) {
     document.querySelectorAll(".member-card").forEach(c => c.classList.remove("highlighted"));
@@ -993,7 +1098,9 @@ function openProfile(memberId) {
   if (!m) return;
 
   const deceased = isDeceased(m);
+  const lifespanBadge = deceased ? formatLifespanBadge(m) : "";
   const passedFormatted = deceased ? formatPassedDate(m) : "";
+  const roleSummary = getFamilyRoleSummary(m);
   const initials = getInitials(m.FullName);
   const avatar = m.PhotoURL
     ? `<img src="${escapeHtml(m.PhotoURL)}" class="profile-avatar ${deceased ? 'deceased-avatar' : ''}" alt="${escapeHtml(m.FullName)}" />`
@@ -1006,6 +1113,7 @@ function openProfile(memberId) {
   const sports = (m.Sports || "").split(",").map(s => s.trim()).filter(Boolean);
   const isMe = !deceased && m.MemberID === viewerId;
   const bdayMonthDay = formatMonthDay(m.BirthDate);
+  const birthYr = getBirthYear(m.BirthDate);
 
   let html = `
     <button class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
@@ -1014,22 +1122,25 @@ function openProfile(memberId) {
       <div class="profile-title">
         <h2>${escapeHtml(m.FullName)}</h2>
         ${m.Nickname ? `<div class="profile-sub">${escapeHtml(m.Nickname)}</div>` : ''}
-        ${deceased ? `<div class="profile-memorial-badge">🕊️ In Loving Memory${passedFormatted ? ` • ${escapeHtml(passedFormatted)}` : ''}</div>` : ''}
+        ${deceased ? `<div class="profile-memorial-badge">🕊️ In Loving Memory • ${escapeHtml(lifespanBadge)}</div>` : ''}
         <div class="profile-meta">
-          ${m.Occupation ? `${escapeHtml(m.Occupation)}` : ''}
-          ${bdayMonthDay ? `<br/>🎂 Born: ${escapeHtml(bdayMonthDay)}` : ''}
+          ${roleSummary ? `${escapeHtml(roleSummary)}` : ''}
+          ${m.Occupation ? `${roleSummary ? `<br/>💼 ${escapeHtml(m.Occupation)}` : `${escapeHtml(m.Occupation)}`}` : ''}
+          ${bdayMonthDay ? `<br/>🎂 Born: ${escapeHtml(bdayMonthDay)}${birthYr ? ` (${birthYr})` : ''}` : ''}
           ${deceased && passedFormatted ? `<br/>🕊️ Passed: ${escapeHtml(passedFormatted)}` : ''}
           ${m.City ? `<br/>📍 ${escapeHtml(m.City)}` : ''}
         </div>
       </div>
     </div>
 
-    ${deceased && m.MemorialNote ? `<div class="profile-tribute">${escapeHtml(m.MemorialNote)}</div>` : ''}
+    ${deceased && m.PhotoCaption ? `<div class="profile-caption">📷 ${escapeHtml(m.PhotoCaption)}</div>` : ''}
+    ${deceased && m.MemorialNote ? `<div class="profile-tribute">“${escapeHtml(m.MemorialNote)}”</div>` : ''}
+    ${deceased && m.LifeBio ? `<div class="section-label">Life Highlights & Memories</div><p class="profile-bio">${escapeHtml(m.LifeBio)}</p>` : ''}
 
     <div class="action-row">
       ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
       ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
-      ${isMe ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
+      ${isMe || deceased ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
       ${
         isMe
           ? `
@@ -1067,6 +1178,17 @@ function openProfile(memberId) {
 // ==========================================
 // 6. STEP WIZARD FORM + CLOUDINARY UPLOAD
 // ==========================================
+function toggleDeceasedFields(forceState = null) {
+  const checkbox = document.getElementById("IsDeceased");
+  const wrap = document.getElementById("deceased-details-wrap");
+  if (!checkbox || !wrap) return;
+
+  if (typeof forceState === "boolean") {
+    checkbox.checked = forceState;
+  }
+  wrap.style.display = checkbox.checked ? "block" : "none";
+}
+
 function showFormStep(step) {
   currentFormStep = Math.min(Math.max(1, step), TOTAL_FORM_STEPS);
   const errEl = document.getElementById("wizard-error");
@@ -1207,6 +1329,11 @@ function openJoinForm() {
   if (passedField) passedField.value = "";
   const tributeField = document.getElementById("MemorialNote");
   if (tributeField) tributeField.value = "";
+  const bioField = document.getElementById("LifeBio");
+  if (bioField) bioField.value = "";
+  const captionField = document.getElementById("PhotoCaption");
+  if (captionField) captionField.value = "";
+  toggleDeceasedFields(false);
 
   const pinGroup = document.getElementById("pin-group");
   const pinInput = document.getElementById("MemberPin");
@@ -1271,10 +1398,16 @@ function openEditForm(memberId) {
   document.getElementById("City").value = m.City || "";
   document.getElementById("Email").value = m.Email || "";
 
+  const memberDeceased = isDeceased(m);
   const passedField = document.getElementById("PassedDate");
   if (passedField) passedField.value = formatBirthDate(getPassedDateRaw(m));
   const tributeField = document.getElementById("MemorialNote");
   if (tributeField) tributeField.value = m.MemorialNote || "";
+  const bioField = document.getElementById("LifeBio");
+  if (bioField) bioField.value = m.LifeBio || "";
+  const captionField = document.getElementById("PhotoCaption");
+  if (captionField) captionField.value = m.PhotoCaption || "";
+  toggleDeceasedFields(memberDeceased);
 
   const pinGroup = document.getElementById("pin-group");
   const pinField = document.getElementById("MemberPin");
@@ -1412,11 +1545,19 @@ async function submitMember(e) {
     const photoUrl = fileInput.files && fileInput.files[0] ? await uploadToCloudinary(fileInput.files[0]) : "";
     const existingMember = isEdit ? allMembers.find(x => x.MemberID === editId) : null;
     const lineageInput = document.getElementById("LineageBranch");
+    const deceasedCheckbox = document.getElementById("IsDeceased");
     const passedInput = document.getElementById("PassedDate");
     const tributeInput = document.getElementById("MemorialNote");
+    const bioInput = document.getElementById("LifeBio");
+    const captionInput = document.getElementById("PhotoCaption");
+
     const passedRaw = passedInput ? passedInput.value.trim() : "";
     const passedFormatted = passedRaw ? formatBirthDate(passedRaw) : "";
-    const memberIsDeceased = Boolean(passedFormatted || (existingMember && isDeceased(existingMember) && !passedInput));
+    const memberIsDeceased = Boolean(
+      (deceasedCheckbox && deceasedCheckbox.checked) ||
+      passedFormatted ||
+      (!deceasedCheckbox && !passedInput && existingMember && isDeceased(existingMember))
+    );
 
     const payload = {
       action: isEdit ? "update" : "create",
@@ -1430,9 +1571,11 @@ async function submitMember(e) {
       Nickname: nickname,
       Gender: document.getElementById("Gender").value,
       BirthDate: formatBirthDate(document.getElementById("BirthDate").value),
-      PassedDate: passedFormatted,
+      PassedDate: memberIsDeceased ? passedFormatted : "",
       IsDeceased: memberIsDeceased,
-      MemorialNote: tributeInput ? tributeInput.value.trim() : "",
+      MemorialNote: memberIsDeceased && tributeInput ? tributeInput.value.trim() : "",
+      LifeBio: memberIsDeceased && bioInput ? bioInput.value.trim() : "",
+      PhotoCaption: memberIsDeceased && captionInput ? captionInput.value.trim() : "",
       PhotoURL: photoUrl,
       Occupation: document.getElementById("Occupation").value.trim(),
       Hobbies: document.getElementById("Hobbies").value.trim(),
@@ -1461,11 +1604,12 @@ async function submitMember(e) {
           viewerPin = enteredPin;
           sessionStorage.setItem("family_tree_me_pin", viewerPin);
         }
-      } else if (isEdit && enteredPin) {
+      } else if (isEdit && enteredPin && !memberIsDeceased) {
         viewerPin = enteredPin;
         sessionStorage.setItem("family_tree_me_pin", viewerPin);
       }
       document.getElementById("join-form").reset();
+      toggleDeceasedFields(false);
       document.getElementById("form-overlay").style.display = "none";
       await fetchMembers();
 
@@ -1503,13 +1647,13 @@ function handleSearch(query) {
   }
 
   const matches = allMembers.filter(m =>
-    [m.FullName, m.Nickname, m.Occupation, m.Hobbies, m.Sports, m.City]
+    [m.FullName, m.Nickname, m.Occupation, m.Hobbies, m.Sports, m.City, m.MemorialNote, m.LifeBio]
       .some(field => (field || "").toLowerCase().includes(q))
   );
 
   box.innerHTML = matches.length
     ? matches.map(m => {
-        const deceasedTag = isDeceased(m) ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ Passed</span>` : "";
+        const deceasedTag = isDeceased(m) ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>` : "";
         return `<div class="search-item" onclick="selectSearch('${m.MemberID}')"><strong>${escapeHtml(m.FullName)}</strong> ${m.Nickname ? `(${escapeHtml(m.Nickname)})` : ''}${deceasedTag} <span style="color:var(--muted); font-size:0.75rem;">${escapeHtml(m.Occupation || '')}</span></div>`;
       }).join("")
     : `<div class="search-item" style="color:var(--muted);">No matches found</div>`;
