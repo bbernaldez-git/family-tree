@@ -311,6 +311,18 @@ button {
   overflow-x: auto;
   overflow-y: visible;
   padding: 24px 24px 96px;
+  cursor: grab;
+  user-select: none;
+}
+
+.tree-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.tree-viewport .member-card,
+.tree-viewport button,
+.tree-viewport a {
+  cursor: pointer;
 }
 
 .tree-canvas {
