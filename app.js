@@ -2,7 +2,7 @@
 // 1. CONFIGURATION
 // ==========================================
 const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbzFnzLHs6IT5oPzoIMCRUnJZsireBPJaIll8vpv1tg_0Gmp7vO0qZHPaZSflTmndytA/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx9VvrmpWbTeBUPWScgPiDspGcZw8S5uL_V34FY4LYiqVUckM9ANEpfFQCmLBNBPbgg/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "Bernaldez Family Tree"
@@ -114,6 +114,66 @@ function syncMobileSearchActions() {
     if (qrBtn && qrBtn.parentElement !== headerActions) headerActions.appendChild(qrBtn);
     if (joinBtn && joinBtn.parentElement !== headerActions) headerActions.appendChild(joinBtn);
   }
+}
+
+function initTreeDragToPan() {
+  const viewport = document.querySelector(".tree-viewport");
+  if (!viewport || viewport.dataset.dragPanInit === "true") return;
+  viewport.dataset.dragPanInit = "true";
+
+  let isPointerDown = false;
+  let hasDragged = false;
+  let startX = 0;
+  let startY = 0;
+  let startScrollLeft = 0;
+  let startScrollTop = 0;
+
+  viewport.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest(".member-card, button, a, input, select")) return;
+
+    isPointerDown = true;
+    hasDragged = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    startScrollLeft = viewport.scrollLeft;
+    startScrollTop = window.scrollY;
+    viewport.classList.add("is-dragging");
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!isPointerDown) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      hasDragged = true;
+    }
+
+    if (hasDragged) {
+      viewport.scrollLeft = startScrollLeft - dx;
+      window.scrollTo({
+        top: Math.max(0, startScrollTop - dy),
+        behavior: "auto"
+      });
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!isPointerDown) return;
+    isPointerDown = false;
+    viewport.classList.remove("is-dragging");
+
+    if (hasDragged) {
+      const suppressClick = (clickEvt) => {
+        clickEvt.stopPropagation();
+      };
+      viewport.addEventListener("click", suppressClick, { capture: true, once: true });
+      setTimeout(() => {
+        viewport.removeEventListener("click", suppressClick, { capture: true });
+      }, 50);
+    }
+  });
 }
 
 function formatBirthDate(dateStr) {
@@ -286,6 +346,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   const titleEl = document.getElementById("header-title");
   if (titleEl) titleEl.textContent = CONFIG.FAMILY_NAME;
   syncMobileSearchActions();
+  initTreeDragToPan();
   window.addEventListener("resize", syncMobileSearchActions);
 
   await fetchMembers();
