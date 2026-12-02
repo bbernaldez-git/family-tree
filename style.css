@@ -168,7 +168,7 @@ button {
 }
 
 /* ==========================================
-   4. "DID YOU KNOW?" BANNER & FIXED SEARCH
+   4. "DID YOU KNOW?" BANNER, FILTER BAR & FIXED SEARCH
    ========================================== */
 .dyk-banner {
   display: flex;
@@ -263,6 +263,39 @@ button {
   background: var(--primary-light);
 }
 
+.tree-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 640px;
+  margin: 4px auto 0;
+  padding: 0 14px;
+}
+
+.filter-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.filter-pill:hover {
+  background: var(--primary-light);
+  color: var(--ink);
+}
+
+.filter-pill.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
 .loader {
   text-align: center;
   padding: 36px 16px;
@@ -277,7 +310,7 @@ button {
   width: 100%;
   overflow-x: auto;
   overflow-y: visible;
-  padding: 32px 24px 96px;
+  padding: 24px 24px 96px;
 }
 
 .tree-canvas {
@@ -686,6 +719,12 @@ button {
   line-height: 1.4;
 }
 
+.profile-caption {
+  margin: -4px 0 12px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 .profile-tribute {
   margin: 10px 0 14px;
   padding: 10px 12px;
@@ -694,6 +733,17 @@ button {
   border-left: 3px solid var(--muted);
   font-size: 0.84rem;
   font-style: italic;
+  color: var(--ink);
+}
+
+.profile-bio {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  line-height: 1.5;
   color: var(--ink);
 }
 
