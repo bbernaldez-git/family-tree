@@ -21,7 +21,10 @@ let currentZoom = 1;
 let currentFormStep = 1;
 let viewerId = localStorage.getItem("family_tree_me_id") || "";
 let viewerPin = sessionStorage.getItem("family_tree_me_pin") || "";
+let isAdmin = sessionStorage.getItem("family_tree_is_admin") === "true";
+let adminToken = sessionStorage.getItem("family_tree_admin_token") || "";
 let selectedLoginMemberId = "";
+let loginModalTab = "member";
 
 let gameState = {
   score: 0,
@@ -714,6 +717,13 @@ function getFamilyRoleSummary(member) {
 // ==========================================
 // 5. PROFILE DRAWER, LOOKUP+PIN LOGIN & DELETE
 // ==========================================
+function clearAdminSession() {
+  isAdmin = false;
+  adminToken = "";
+  sessionStorage.removeItem("family_tree_is_admin");
+  sessionStorage.removeItem("family_tree_admin_token");
+}
+
 function renderViewerStatus() {
   const me = allMembers.find(m => m.MemberID === viewerId);
   const actionsWrap = document.querySelector(".header-actions");
@@ -737,13 +747,24 @@ function renderViewerStatus() {
     actionsWrap.prepend(bar);
   }
 
-  if (me) {
+  if (isAdmin && adminToken) {
+    bar.style.background = "var(--accent-bg, #f3ead8)";
+    bar.style.color = "var(--accent-ink, #6e4f1d)";
+    bar.innerHTML = `
+      <span>🛡️ <strong>Admin</strong></span>
+      <button type="button" onclick="logoutViewer()" style="background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:2px 7px;font-size:0.72rem;font-weight:600;">Logout</button>
+    `;
+  } else if (me) {
+    bar.style.background = "var(--primary-light, #e6efe7)";
+    bar.style.color = "var(--primary, #2f5233)";
     const label = me.Nickname || me.FullName;
     bar.innerHTML = `
       <span><strong>${escapeHtml(label)}</strong></span>
       <button type="button" onclick="logoutViewer()" style="background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:2px 7px;font-size:0.72rem;font-weight:600;">Logout</button>
     `;
   } else {
+    bar.style.background = "var(--primary-light, #e6efe7)";
+    bar.style.color = "var(--primary, #2f5233)";
     bar.innerHTML = `
       <button type="button" onclick="openLoginModal()" style="background:var(--surface);color:var(--primary);border:1px solid var(--border);border-radius:999px;padding:2px 8px;font-size:0.74rem;font-weight:600;">👤 Login</button>
     `;
@@ -767,59 +788,167 @@ function findMatchingMembers(query) {
   });
 }
 
-function openLoginModal(prefillMember = null) {
+function switchLoginTab(tab) {
+  loginModalTab = tab === "admin" ? "admin" : "member";
+  const memberTabBtn = document.getElementById("tab-login-member");
+  const adminTabBtn = document.getElementById("tab-login-admin");
+  const memberPanel = document.getElementById("login-panel-member");
+  const adminPanel = document.getElementById("login-panel-admin");
+  const heading = document.getElementById("login-modal-heading");
+  const sub = document.getElementById("login-modal-sub");
+
+  if (memberTabBtn) memberTabBtn.classList.toggle("active", loginModalTab === "member");
+  if (adminTabBtn) adminTabBtn.classList.toggle("active", loginModalTab === "admin");
+  if (memberPanel) memberPanel.style.display = loginModalTab === "member" ? "block" : "none";
+  if (adminPanel) adminPanel.style.display = loginModalTab === "admin" ? "block" : "none";
+
+  if (heading) {
+    heading.textContent = loginModalTab === "admin" ? "Admin Access" : "Find Your Profile";
+  }
+  if (sub) {
+    sub.textContent = loginModalTab === "admin"
+      ? "Enter the alphanumeric admin password to edit or manage all entries on the family tree."
+      : "Enter your nickname, full name, or email. PIN is only needed if your profile has one.";
+  }
+
+  setTimeout(() => {
+    const focusTarget = document.getElementById(loginModalTab === "admin" ? "AdminPasswordInput" : "LoginLookup");
+    if (focusTarget) focusTarget.focus();
+  }, 30);
+}
+
+function openLoginModal(prefillMember = null, defaultTab = "member") {
   const usablePrefill = prefillMember && !isDeceased(prefillMember) ? prefillMember : null;
   selectedLoginMemberId = usablePrefill ? usablePrefill.MemberID : "";
+  loginModalTab = usablePrefill ? "member" : (defaultTab === "admin" ? "admin" : "member");
   const prefillValue = usablePrefill ? (usablePrefill.Nickname || usablePrefill.FullName || "") : "";
   const savedPin = usablePrefill ? getMemberPin(usablePrefill) : "";
   const pinRequired = usablePrefill ? Boolean(usablePrefill.HasPIN || savedPin) : false;
 
   document.getElementById("profile-drawer-content").innerHTML = `
     <button type="button" class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
-    <h2 style="margin:0 0 4px;">Find Your Profile</h2>
-    <p class="modal-sub" style="margin-bottom:14px;">Enter your nickname, full name, or email. PIN is only needed if your profile has one.</p>
 
-    <form id="login-form" onsubmit="submitLogin(event)">
-      <div class="form-group" style="position:relative;">
-        <label for="LoginLookup">Nickname, Full Name, or Email *</label>
-        <input
-          type="text"
-          id="LoginLookup"
-          value="${prefillValue.replace(/"/g, "&quot;")}"
-          placeholder="e.g., Berns, Lolo, or name@email.com"
-          required
-          autocomplete="off"
-          oninput="onLoginLookupInput(this.value)"
-        />
-        <div id="login-match-box" style="display:none;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:4px;max-height:160px;overflow-y:auto;"></div>
-      </div>
+    <div class="role-toggle" style="margin-top:4px;margin-bottom:14px;">
+      <button type="button" id="tab-login-member" class="role-btn ${loginModalTab === "member" ? "active" : ""}" onclick="switchLoginTab('member')">👤 Relative Profile</button>
+      <button type="button" id="tab-login-admin" class="role-btn ${loginModalTab === "admin" ? "active" : ""}" onclick="switchLoginTab('admin')">🛡️ Admin Access</button>
+    </div>
 
-      <div class="form-group">
-        <label id="login-pin-label" for="LoginPin">${pinRequired ? "PIN Number *" : "PIN Number (Optional)"}</label>
-        <input
-          type="password"
-          id="LoginPin"
-          inputmode="numeric"
-          pattern="[0-9]{4,8}"
-          placeholder="4–8 digit PIN"
-          ${pinRequired ? "required" : ""}
-          autocomplete="off"
-        />
-      </div>
+    <h2 id="login-modal-heading" style="margin:0 0 4px;">${loginModalTab === "admin" ? "Admin Access" : "Find Your Profile"}</h2>
+    <p id="login-modal-sub" class="modal-sub" style="margin-bottom:14px;">
+      ${loginModalTab === "admin"
+        ? "Enter the alphanumeric admin password to edit or manage all entries on the family tree."
+        : "Enter your nickname, full name, or email. PIN is only needed if your profile has one."}
+    </p>
 
-      <div id="login-status-note" style="color:var(--muted);font-size:0.8rem;margin-bottom:8px;min-height:16px;">
-        ${usablePrefill ? (pinRequired ? "PIN required for this profile." : "No PIN set—sign in directly or add a PIN.") : ""}
-      </div>
-      <div id="login-error" style="color:#dc2626;font-size:0.82rem;margin-bottom:8px;min-height:18px;"></div>
-      <button type="submit" id="login-submit-btn" class="btn-primary full-width">Continue to Tree</button>
-    </form>
+    <div id="login-panel-member" style="display:${loginModalTab === "member" ? "block" : "none"};">
+      <form id="login-form" onsubmit="submitLogin(event)">
+        <div class="form-group" style="position:relative;">
+          <label for="LoginLookup">Nickname, Full Name, or Email *</label>
+          <input
+            type="text"
+            id="LoginLookup"
+            value="${prefillValue.replace(/"/g, "&quot;")}"
+            placeholder="e.g., Berns, Lolo, or name@email.com"
+            required
+            autocomplete="off"
+            oninput="onLoginLookupInput(this.value)"
+          />
+          <div id="login-match-box" style="display:none;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:4px;max-height:160px;overflow-y:auto;"></div>
+        </div>
+
+        <div class="form-group">
+          <label id="login-pin-label" for="LoginPin">${pinRequired ? "PIN Number *" : "PIN Number (Optional)"}</label>
+          <input
+            type="password"
+            id="LoginPin"
+            inputmode="numeric"
+            pattern="[0-9]{4,8}"
+            placeholder="4–8 digit PIN"
+            ${pinRequired ? "required" : ""}
+            autocomplete="off"
+          />
+        </div>
+
+        <div id="login-status-note" style="color:var(--muted);font-size:0.8rem;margin-bottom:8px;min-height:16px;">
+          ${usablePrefill ? (pinRequired ? "PIN required for this profile." : "No PIN set—sign in directly or add a PIN.") : ""}
+        </div>
+        <div id="login-error" style="color:#dc2626;font-size:0.82rem;margin-bottom:8px;min-height:18px;"></div>
+        <button type="submit" id="login-submit-btn" class="btn-primary full-width">Continue to Tree</button>
+      </form>
+    </div>
+
+    <div id="login-panel-admin" style="display:${loginModalTab === "admin" ? "block" : "none"};">
+      <form id="admin-login-form" onsubmit="submitAdminLogin(event)">
+        <div class="form-group">
+          <label for="AdminPasswordInput">Admin Password *</label>
+          <input
+            type="password"
+            id="AdminPasswordInput"
+            placeholder="Enter alphanumeric admin password"
+            required
+            autocomplete="current-password"
+          />
+        </div>
+        <div id="admin-login-error" style="color:#dc2626;font-size:0.82rem;margin-bottom:8px;min-height:18px;"></div>
+        <button type="submit" id="admin-login-submit-btn" class="btn-primary full-width">🛡️ Sign In as Admin</button>
+      </form>
+    </div>
   `;
   document.getElementById("profile-overlay").style.display = "flex";
   if (!usablePrefill) {
     setTimeout(() => {
-      const inp = document.getElementById("LoginLookup");
+      const inp = document.getElementById(loginModalTab === "admin" ? "AdminPasswordInput" : "LoginLookup");
       if (inp) inp.focus();
     }, 30);
+  }
+}
+
+async function submitAdminLogin(e) {
+  e.preventDefault();
+  const passInput = document.getElementById("AdminPasswordInput");
+  const errorEl = document.getElementById("admin-login-error");
+  const btn = document.getElementById("admin-login-submit-btn");
+
+  const enteredPassword = (passInput?.value || "").trim();
+  if (!enteredPassword) {
+    if (errorEl) errorEl.textContent = "Please enter the admin password.";
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Verifying...";
+  if (errorEl) errorEl.textContent = "";
+
+  try {
+    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "adminLogin",
+        AdminPassword: enteredPassword
+      })
+    });
+    const result = await res.json();
+
+    if ((result.status === "success" || result.ok) && result.adminToken) {
+      isAdmin = true;
+      adminToken = String(result.adminToken);
+      sessionStorage.setItem("family_tree_is_admin", "true");
+      sessionStorage.setItem("family_tree_admin_token", adminToken);
+
+      document.getElementById("profile-overlay").style.display = "none";
+      renderViewerStatus();
+      renderTree();
+    } else {
+      if (errorEl) {
+        errorEl.textContent = result.message || result.error || "Invalid admin password.";
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    if (errorEl) errorEl.textContent = "Admin sign-in failed. Please try again.";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🛡️ Sign In as Admin";
   }
 }
 
@@ -981,6 +1110,7 @@ async function submitLogin(e) {
     const result = await res.json();
 
     if (result.status === "success" || result.ok) {
+      clearAdminSession();
       viewerId = result.memberId || candidate.MemberID;
       localStorage.setItem("family_tree_me_id", viewerId);
       if (enteredPin) {
@@ -1010,6 +1140,7 @@ function logoutViewer() {
   viewerPin = "";
   localStorage.removeItem("family_tree_me_id");
   sessionStorage.removeItem("family_tree_me_pin");
+  clearAdminSession();
   const overlay = document.getElementById("profile-overlay");
   if (overlay) overlay.style.display = "none";
   renderViewerStatus();
@@ -1021,7 +1152,9 @@ async function deleteMember(memberId, isSelfRemoval = false) {
   const target = allMembers.find(m => m.MemberID === memberId);
   if (!target) return;
 
-  if (isSelfRemoval && target.MemberID !== viewerId) {
+  const hasAdminAccess = Boolean(isAdmin && adminToken);
+
+  if (!hasAdminAccess && isSelfRemoval && target.MemberID !== viewerId) {
     alert("You can only remove your own signed-in profile.");
     return;
   }
@@ -1037,14 +1170,14 @@ async function deleteMember(memberId, isSelfRemoval = false) {
 
   const label = `${target.FullName}${target.Nickname ? ` (${target.Nickname})` : ""}`;
   const confirmed = confirm(
-    isSelfRemoval
+    isSelfRemoval && !hasAdminAccess
       ? `Remove your profile (${label}) from the family tree? This will delete your entry and cannot be undone.`
       : `Remove ${label} from the family tree? This cannot be undone.`
   );
   if (!confirmed) return;
 
   let pinToSend = viewerPin;
-  if (!pinToSend && (target.HasPIN || getMemberPin(target))) {
+  if (!hasAdminAccess && !pinToSend && (target.HasPIN || getMemberPin(target))) {
     pinToSend = (prompt(`Enter PIN for ${label} to confirm removal:`) || "").trim();
     if (!pinToSend) return;
   }
@@ -1056,7 +1189,9 @@ async function deleteMember(memberId, isSelfRemoval = false) {
         action: "delete",
         MemberID: memberId,
         ActorMemberID: viewerId,
-        ProfilePIN: pinToSend
+        ProfilePIN: hasAdminAccess ? "" : pinToSend,
+        isAdmin: hasAdminAccess,
+        adminToken: hasAdminAccess ? adminToken : ""
       })
     });
     const result = await res.json();
@@ -1172,7 +1307,9 @@ function openProfile(memberId) {
 
   const hobbies = (m.Hobbies || "").split(",").map(s => s.trim()).filter(Boolean);
   const sports = (m.Sports || "").split(",").map(s => s.trim()).filter(Boolean);
+  const hasAdminAccess = Boolean(isAdmin && adminToken);
   const isMe = !deceased && m.MemberID === viewerId;
+  const canEdit = hasAdminAccess || isMe || deceased;
   const bdayMonthDay = formatMonthDay(m.BirthDate);
   const birthYr = getBirthYear(m.BirthDate);
 
@@ -1201,14 +1338,16 @@ function openProfile(memberId) {
     <div class="action-row">
       ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
       ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
-      ${isMe || deceased ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
+      ${canEdit ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
       ${
-        isMe
-          ? `
-            <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
-            <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
-          `
-          : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
+        hasAdminAccess
+          ? `<button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️ Delete Entry</button>`
+          : isMe
+            ? `
+              <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
+              <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
+            `
+            : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
       }
     </div>
   `;
@@ -1620,11 +1759,14 @@ async function submitMember(e) {
       (!deceasedCheckbox && !passedInput && existingMember && isDeceased(existingMember))
     );
 
+    const hasAdminAccess = Boolean(isAdmin && adminToken);
     const payload = {
       action: isEdit ? "update" : "create",
       MemberID: editId,
       ActorMemberID: viewerId,
-      ProfilePIN: isEdit ? viewerPin : enteredPin,
+      ProfilePIN: isEdit ? (hasAdminAccess ? "" : viewerPin) : enteredPin,
+      isAdmin: hasAdminAccess,
+      adminToken: hasAdminAccess ? adminToken : "",
       Role: isEdit && existingMember && existingMember.Role === "Root" ? "Root" : selectedRole,
       RelatedToID: isEdit && existingMember && existingMember.Role === "Root" ? "" : document.getElementById("RelatedToID").value,
       LineageBranch: selectedRole === "Descendant" && lineageInput ? lineageInput.value : "",
@@ -1658,16 +1800,19 @@ async function submitMember(e) {
     const result = await res.json();
 
     if (result.status === "success" || result.ok) {
-      if (!isEdit && !memberIsDeceased) {
-        viewerId = result.memberId;
-        localStorage.setItem("family_tree_me_id", viewerId);
-        if (enteredPin) {
+      const hasAdminSession = Boolean(isAdmin && adminToken);
+      if (!hasAdminSession) {
+        if (!isEdit && !memberIsDeceased) {
+          viewerId = result.memberId;
+          localStorage.setItem("family_tree_me_id", viewerId);
+          if (enteredPin) {
+            viewerPin = enteredPin;
+            sessionStorage.setItem("family_tree_me_pin", viewerPin);
+          }
+        } else if (isEdit && enteredPin && !memberIsDeceased) {
           viewerPin = enteredPin;
           sessionStorage.setItem("family_tree_me_pin", viewerPin);
         }
-      } else if (isEdit && enteredPin && !memberIsDeceased) {
-        viewerPin = enteredPin;
-        sessionStorage.setItem("family_tree_me_pin", viewerPin);
       }
       document.getElementById("join-form").reset();
       toggleDeceasedFields(false);
