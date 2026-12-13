@@ -210,35 +210,6 @@ button {
   font-size: 0.9rem;
 }
 
-.clan-banner-wrap {
-  width: 100%;
-  max-width: 920px;
-  margin: 12px auto 6px;
-  padding: 0 14px;
-}
-
-.clan-banner-img {
-  display: block;
-  width: 100%;
-  max-height: 220px;
-  object-fit: contain;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-}
-
-@media (max-width: 640px) {
-  .clan-banner-wrap {
-    margin: 10px auto 4px;
-  }
-
-  .clan-banner-img {
-    max-height: 165px;
-    border-radius: 10px;
-  }
-}
-
 .search-wrap {
   position: relative;
   width: 100%;
