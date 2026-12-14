@@ -487,11 +487,11 @@ button {
 
 .member-card {
   position: relative;
-  width: 146px;
-  padding: 15px 10px 12px;
+  width: 164px;
+  padding: 16px 10px 12px;
   background: var(--surface);
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: var(--shadow);
   cursor: pointer;
   transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
@@ -566,19 +566,21 @@ button {
 }
 
 .avatar {
-  width: 52px;
-  height: 52px;
+  width: 82px;
+  height: 82px;
   border-radius: 50%;
-  margin: 0 auto 8px;
+  margin: 0 auto 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--primary-light);
   color: var(--primary);
   font-weight: 700;
-  font-size: 1rem;
+  font-size: 1.35rem;
   object-fit: cover;
-  border: 2px solid var(--surface);
+  object-position: center top;
+  border: 2.5px solid var(--surface);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
 }
 
 .card-name {
@@ -712,8 +714,8 @@ button {
 }
 
 .profile-avatar {
-  width: 68px;
-  height: 68px;
+  width: 104px;
+  height: 104px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -721,9 +723,21 @@ button {
   background: var(--primary-light);
   color: var(--primary);
   font-weight: 700;
-  font-size: 1.25rem;
+  font-size: 1.65rem;
   object-fit: cover;
+  object-position: center top;
+  border: 3px solid var(--surface);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
   flex-shrink: 0;
+}
+
+img.profile-avatar {
+  cursor: zoom-in;
+  transition: transform 0.15s ease;
+}
+
+img.profile-avatar:hover {
+  transform: scale(1.04);
 }
 
 .profile-avatar.deceased-avatar {
@@ -1202,8 +1216,20 @@ button.wizard-step-pill.done {
   }
 
   .member-card {
-    width: 128px;
-    padding: 12px 8px 10px;
+    width: 148px;
+    padding: 14px 8px 11px;
+  }
+
+  .member-card .avatar {
+    width: 76px;
+    height: 76px;
+    font-size: 1.25rem;
+  }
+
+  .profile-avatar {
+    width: 96px;
+    height: 96px;
+    font-size: 1.5rem;
   }
 }
 
@@ -1373,4 +1399,134 @@ button.wizard-step-pill.done {
   font-size: 0.88rem;
   line-height: 1.45;
   resize: vertical;
+}
+
+/* Full-size Photo Lightbox */
+.photo-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(10, 14, 12, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  cursor: zoom-out;
+}
+
+.photo-lightbox-img {
+  max-width: 92vw;
+  max-height: 78vh;
+  border-radius: 16px;
+  object-fit: contain;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+.photo-lightbox-caption {
+  margin-top: 12px;
+  color: #f3f4f6;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* ==========================================
+   10. IN-APP UNREAD NOTE BADGES
+   ========================================== */
+.unread-note-badge {
+  position: absolute;
+  top: -9px;
+  right: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  border: 2px solid var(--surface);
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.2;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.35);
+  z-index: 2;
+}
+
+.unread-note-badge.has-me-offset {
+  top: 14px;
+  right: 8px;
+}
+
+.member-card.has-unread-notes {
+  border-color: rgba(220, 38, 38, 0.55);
+}
+
+.topbar-unread-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border: none !important;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wall-note-card.is-unread {
+  border-color: #dc2626;
+  background: rgba(220, 38, 38, 0.06);
+}
+
+.wall-new-pill,
+.wall-new-header-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+/* ==========================================
+   11. PINNED PROFILE HEADER + SCROLLABLE BODY
+   ========================================== */
+.drawer-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.drawer-card .close-drawer {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  float: none;
+  z-index: 4;
+}
+
+.profile-sticky-header {
+  flex-shrink: 0;
+  padding-right: 36px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.profile-sticky-header .profile-header {
+  margin-bottom: 10px;
+}
+
+.profile-sticky-header .action-row {
+  margin-bottom: 0;
+}
+
+.profile-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 8px;
+  padding-right: 2px;
 }
