@@ -2,7 +2,7 @@
 // 1. CONFIGURATION
 // ==========================================
 const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbwAt2r-rw1kWYhFv5UJP1PgeKLBV9UuOdQn6EMxrWoPf5nj2XfPS1IVPiofqFRGPQGziw/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx1tIAvgQGoDhh5WkT6pYuhdaQv4rSP4gGjo2nmKRsr8Ufm5mVc0D8JvXvbWrgyLO4qTA/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "Bernaldez Family Tree"
@@ -541,10 +541,16 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const deceasedAttr = deceased ? `data-deceased="true"` : "";
   const passedLabel = deceased ? formatLifespanBadge(m) : "";
 
+  const unreadCount = getUnreadNotesForMember(m.MemberID).length;
+  const unreadBadgeHtml = unreadCount > 0
+    ? `<span class="unread-note-badge ${isMe ? 'has-me-offset' : ''}" title="${unreadCount} unread note${unreadCount === 1 ? '' : 's'}">💬 ${unreadCount}</span>`
+    : "";
+
   return `
-    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
+    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
       ${orderBadge}
       ${isMe ? '<span class="me-badge">You</span>' : ''}
+      ${unreadBadgeHtml}
       ${avatar}
       <div class="card-name">${escapeHtml(m.FullName)}</div>
       ${m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : ''}
@@ -727,6 +733,57 @@ function clearAdminSession() {
   sessionStorage.removeItem("family_tree_admin_token");
 }
 
+
+const WALL_SEEN_STORAGE_KEY = "family_tree_wall_seen_v1";
+
+function getWallSeenMap() {
+  try {
+    const raw = localStorage.getItem(WALL_SEEN_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveWallSeenMap(map) {
+  try {
+    localStorage.setItem(WALL_SEEN_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function getLatestNoteTimestamp(memberId) {
+  const notes = getNotesForMember(memberId);
+  if (!notes.length) return 0;
+  let maxTs = 0;
+  notes.forEach(n => {
+    const ts = Date.parse(n.CreatedAt || "");
+    if (!Number.isNaN(ts) && ts > maxTs) maxTs = ts;
+  });
+  return maxTs || Date.now();
+}
+
+function getUnreadNotesForMember(memberId) {
+  const notes = getNotesForMember(memberId);
+  if (!notes.length) return [];
+  const seenMap = getWallSeenMap();
+  const lastSeen = Number(seenMap[memberId] || 0);
+  return notes.filter(n => {
+    if (viewerId && n.AuthorMemberID === viewerId) return false;
+    const ts = Date.parse(n.CreatedAt || "");
+    if (Number.isNaN(ts)) return lastSeen === 0;
+    return ts > lastSeen;
+  });
+}
+
+function markMemberNotesAsRead(memberId) {
+  const notes = getNotesForMember(memberId);
+  if (!notes.length) return;
+  const seenMap = getWallSeenMap();
+  const latestTs = getLatestNoteTimestamp(memberId);
+  seenMap[memberId] = Math.max(Number(seenMap[memberId] || 0), latestTs, Date.now());
+  saveWallSeenMap(seenMap);
+}
+
 function renderViewerStatus() {
   const me = allMembers.find(m => m.MemberID === viewerId);
   const actionsWrap = document.querySelector(".header-actions");
@@ -761,8 +818,14 @@ function renderViewerStatus() {
     bar.style.background = "var(--primary-light, #e6efe7)";
     bar.style.color = "var(--primary, #2f5233)";
     const label = me.Nickname || me.FullName;
+    const myUnreadCount = getUnreadNotesForMember(me.MemberID).length;
+    const safeMeId = String(me.MemberID).replace(/'/g, "\\'");
+    const unreadPillHtml = myUnreadCount > 0
+      ? `<button type="button" class="topbar-unread-pill" title="You have ${myUnreadCount} unread note${myUnreadCount === 1 ? "" : "s"}" onclick="focusMember('${safeMeId}', true)">💬 ${myUnreadCount}</button>`
+      : "";
     bar.innerHTML = `
-      <span><strong>${escapeHtml(label)}</strong></span>
+      <span style="cursor:pointer;" title="View your profile & wall" onclick="focusMember('${safeMeId}', true)"><strong>${escapeHtml(label)}</strong></span>
+      ${unreadPillHtml}
       <button type="button" onclick="logoutViewer()" style="background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:2px 7px;font-size:0.72rem;font-weight:600;">Logout</button>
     `;
   } else {
@@ -1302,7 +1365,7 @@ function openProfile(memberId) {
   const roleSummary = getFamilyRoleSummary(m);
   const initials = getInitials(m.FullName);
   const avatar = m.PhotoURL
-    ? `<img src="${escapeHtml(m.PhotoURL)}" class="profile-avatar ${deceased ? 'deceased-avatar' : ''}" alt="${escapeHtml(m.FullName)}" />`
+    ? `<img src="${escapeHtml(m.PhotoURL)}" class="profile-avatar ${deceased ? 'deceased-avatar' : ''}" alt="${escapeHtml(m.FullName)}" title="Tap to view full photo" onclick="openPhotoLightbox('${escapeHtml(m.PhotoURL).replace(/'/g, "\\'")}', '${escapeHtml(m.FullName).replace(/'/g, "\\'")}')" />`
     : `<div class="profile-avatar ${deceased ? 'deceased-avatar' : ''}">${escapeHtml(initials)}</div>`;
 
   let socials = {};
@@ -1318,41 +1381,44 @@ function openProfile(memberId) {
 
   let html = `
     <button class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
-    <div class="profile-header">
-      ${avatar}
-      <div class="profile-title">
-        <h2>${escapeHtml(m.FullName)}</h2>
-        ${m.Nickname ? `<div class="profile-sub">${escapeHtml(m.Nickname)}</div>` : ''}
-        ${deceased ? `<div class="profile-memorial-badge">🕊️ In Loving Memory • ${escapeHtml(lifespanBadge)}</div>` : ''}
-        <div class="profile-meta">
-          ${roleSummary ? `${escapeHtml(roleSummary)}` : ''}
-          ${m.Occupation ? `${roleSummary ? `<br/>💼 ${escapeHtml(m.Occupation)}` : `${escapeHtml(m.Occupation)}`}` : ''}
-          ${bdayMonthDay ? `<br/>🎂 Born: ${escapeHtml(bdayMonthDay)}${birthYr ? ` (${birthYr})` : ''}` : ''}
-          ${deceased && passedFormatted ? `<br/>🕊️ Passed: ${escapeHtml(passedFormatted)}` : ''}
-          ${m.City ? `<br/>📍 ${escapeHtml(m.City)}` : ''}
+    <div class="profile-sticky-header">
+      <div class="profile-header">
+        ${avatar}
+        <div class="profile-title">
+          <h2>${escapeHtml(m.FullName)}</h2>
+          ${m.Nickname ? `<div class="profile-sub">${escapeHtml(m.Nickname)}</div>` : ''}
+          ${deceased ? `<div class="profile-memorial-badge">🕊️ In Loving Memory • ${escapeHtml(lifespanBadge)}</div>` : ''}
+          <div class="profile-meta">
+            ${roleSummary ? `${escapeHtml(roleSummary)}` : ''}
+            ${m.Occupation ? `${roleSummary ? `<br/>💼 ${escapeHtml(m.Occupation)}` : `${escapeHtml(m.Occupation)}`}` : ''}
+            ${bdayMonthDay ? `<br/>🎂 Born: ${escapeHtml(bdayMonthDay)}${birthYr ? ` (${birthYr})` : ''}` : ''}
+            ${deceased && passedFormatted ? `<br/>🕊️ Passed: ${escapeHtml(passedFormatted)}` : ''}
+            ${m.City ? `<br/>📍 ${escapeHtml(m.City)}` : ''}
+          </div>
         </div>
+      </div>
+
+      <div class="action-row">
+        ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
+        ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
+        ${canEdit ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
+        ${
+          hasAdminAccess
+            ? `<button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️ Delete Entry</button>`
+            : isMe
+              ? `
+                <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
+                <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
+              `
+              : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
+        }
       </div>
     </div>
 
-    ${deceased && m.PhotoCaption ? `<div class="profile-caption">📷 ${escapeHtml(m.PhotoCaption)}</div>` : ''}
-    ${deceased && m.MemorialNote ? `<div class="profile-tribute">“${escapeHtml(m.MemorialNote)}”</div>` : ''}
-    ${deceased && m.LifeBio ? `<div class="section-label">Life Highlights & Memories</div><p class="profile-bio">${escapeHtml(m.LifeBio)}</p>` : ''}
-
-    <div class="action-row">
-      ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
-      ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
-      ${canEdit ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
-      ${
-        hasAdminAccess
-          ? `<button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️ Delete Entry</button>`
-          : isMe
-            ? `
-              <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
-              <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
-            `
-            : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
-      }
-    </div>
+    <div class="profile-scroll-body">
+      ${deceased && m.PhotoCaption ? `<div class="profile-caption">📷 ${escapeHtml(m.PhotoCaption)}</div>` : ''}
+      ${deceased && m.MemorialNote ? `<div class="profile-tribute">“${escapeHtml(m.MemorialNote)}”</div>` : ''}
+      ${deceased && m.LifeBio ? `<div class="section-label">Life Highlights & Memories</div><p class="profile-bio">${escapeHtml(m.LifeBio)}</p>` : ''}
   `;
 
   if (hobbies.length) {
@@ -1374,10 +1440,18 @@ function openProfile(memberId) {
     html += `</div>`;
   }
 
-  html += renderWallNotesSection(m);
+  const unreadNoteIds = new Set(getUnreadNotesForMember(m.MemberID).map(n => n.NoteID));
+  html += renderWallNotesSection(m, unreadNoteIds);
+  html += `</div>`;
 
   document.getElementById("profile-drawer-content").innerHTML = html;
   document.getElementById("profile-overlay").style.display = "flex";
+
+  if (unreadNoteIds.size > 0) {
+    markMemberNotesAsRead(m.MemberID);
+    renderTree();
+    renderViewerStatus();
+  }
 }
 
 // ==========================================
@@ -1418,22 +1492,25 @@ function toggleExpandWallNotes(targetMemberId) {
   openProfile(targetMemberId);
 }
 
-function renderWallNotesSection(targetMember) {
+function renderWallNotesSection(targetMember, unreadNoteIds = new Set()) {
   const targetId = targetMember.MemberID;
   const notes = getNotesForMember(targetId);
   const isExpanded = expandedWallTargets.has(targetId);
   const visibleNotes = isExpanded ? notes : notes.slice(0, 2);
   const hasAdminAccess = Boolean(isAdmin && adminToken);
   const safeTargetId = String(targetId).replace(/'/g, "\\'");
+  const newCount = unreadNoteIds.size;
 
   const listHtml = notes.length
     ? visibleNotes.map(note => {
         const canDeleteNote = hasAdminAccess || (viewerId && note.AuthorMemberID === viewerId);
         const safeNoteId = String(note.NoteID).replace(/'/g, "\\'");
+        const isUnread = unreadNoteIds.has(note.NoteID);
         return `
-          <div class="wall-note-card">
+          <div class="wall-note-card ${isUnread ? "is-unread" : ""}">
             <div class="wall-note-top">
               <div class="wall-note-author-wrap">
+                ${isUnread ? `<span class="wall-new-pill">NEW</span>` : ""}
                 <span>From: <strong>${escapeHtml(note.AuthorName || "Relative")}</strong></span>
                 ${note.RelationLabel ? `<span class="wall-note-rel">${escapeHtml(note.RelationLabel)}</span>` : ""}
                 ${note.Verified ? `<span class="wall-verified-badge" title="PIN Verified Relative">✓</span>` : ""}
@@ -1459,7 +1536,10 @@ function renderWallNotesSection(targetMember) {
     <div class="wall-section" id="wall-section-${escapeHtml(targetId)}">
       <div class="wall-header">
         <h3 class="wall-heading">💬 Family Wall & Notes</h3>
-        <span class="wall-count-pill">${notes.length} ${notes.length === 1 ? "note" : "notes"}</span>
+        <div style="display:inline-flex;align-items:center;gap:6px;">
+          ${newCount > 0 ? `<span class="wall-new-header-pill">${newCount} new</span>` : ""}
+          <span class="wall-count-pill">${notes.length} ${notes.length === 1 ? "note" : "notes"}</span>
+        </div>
       </div>
       <div class="wall-list">${listHtml}</div>
       ${viewAllHtml}
@@ -1591,6 +1671,7 @@ async function submitWallNote(e, targetMemberId) {
 
     if ((result.status === "success" || result.ok) && result.note) {
       allWallNotes.unshift(result.note);
+      markMemberNotesAsRead(targetMemberId);
       if (!viewerId) {
         viewerId = authorId;
         localStorage.setItem("family_tree_me_id", viewerId);
@@ -3165,4 +3246,22 @@ function submitGameGuess(chosenId) {
 function locateGameWinnerOnTree(memberId) {
   closeFamilyGame();
   focusMember(memberId, true);
+}
+
+
+function openPhotoLightbox(photoUrl, captionText) {
+  if (!photoUrl) return;
+  let box = document.getElementById("photo-lightbox");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "photo-lightbox";
+    box.className = "photo-lightbox-overlay";
+    box.onclick = () => { box.style.display = "none"; };
+    document.body.appendChild(box);
+  }
+  box.innerHTML = `
+    <img src="${escapeHtml(photoUrl)}" class="photo-lightbox-img" alt="${escapeHtml(captionText || "Family Photo")}" />
+    ${captionText ? `<div class="photo-lightbox-caption">${escapeHtml(captionText)}</div>` : ""}
+  `;
+  box.style.display = "flex";
 }
