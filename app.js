@@ -726,12 +726,19 @@ function getRelationshipLabel(me, other) {
     return other.Gender === "Female" ? "Lola" : "Lolo";
   }
 
-  // Grandchild (other is a child of one of my children)
+  // Grandchild (other is a child/descendant linked through one of my children or their spouses)
   const getDirectChildrenIds = (parentId) => {
     const parent = allMembers.find(x => x.MemberID === parentId);
     if (!parent) return [];
-    const spouses = allMembers.filter(s => s.Role === "Spouse" && s.RelatedToID === parentId);
-    const parentGroupIds = new Set([parentId, ...spouses.map(s => s.MemberID)]);
+    const spouses = allMembers.filter(s =>
+      (s.Role === "Spouse" && s.RelatedToID === parentId) ||
+      (parent.Role === "Spouse" && parent.RelatedToID === s.MemberID)
+    );
+    const parentGroupIds = new Set([
+      parentId,
+      parent.RelatedToID || null,
+      ...spouses.map(s => s.MemberID)
+    ].filter(Boolean));
     return allMembers
       .filter(c => c.Role === "Descendant" && parentGroupIds.has(c.RelatedToID))
       .map(c => c.MemberID);
@@ -739,7 +746,11 @@ function getRelationshipLabel(me, other) {
   const myChildrenIds = getDirectChildrenIds(me.MemberID);
   if (myChildrenIds.length > 0) {
     const otherParentId = getDirectParentId(other.MemberID);
-    if (otherParentId && myChildrenIds.includes(otherParentId)) {
+    const otherDirectRel = other.Role === "Descendant" ? other.RelatedToID : null;
+    if (
+      (otherParentId && myChildrenIds.includes(otherParentId)) ||
+      (otherDirectRel && myChildrenIds.includes(otherDirectRel))
+    ) {
       return other.Gender === "Female" ? "Granddaughter" : "Grandson";
     }
   }
