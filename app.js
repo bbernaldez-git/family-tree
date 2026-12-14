@@ -1443,27 +1443,79 @@ function openProfile(memberId) {
   const canEdit = hasAdminAccess || isMe || deceased;
   const bdayMonthDay = formatMonthDay(m.BirthDate);
   const birthYr = getBirthYear(m.BirthDate);
+  const passedYr = deceased ? getPassedYear(m) : null;
+
+  let ageAtPassingText = "";
+  if (deceased && birthYr && passedYr && passedYr >= birthYr) {
+    ageAtPassingText = ` (Age ${passedYr - birthYr})`;
+  }
+
+  const inlineMetaParts = [];
+  if (deceased && lifespanBadge && lifespanBadge !== "In Loving Memory") {
+    inlineMetaParts.push(`${escapeHtml(lifespanBadge)}${escapeHtml(ageAtPassingText)}`);
+  }
+  if (roleSummary) {
+    inlineMetaParts.push(escapeHtml(roleSummary));
+  }
+  if (!deceased && m.Occupation) {
+    inlineMetaParts.push(`💼 ${escapeHtml(m.Occupation)}`);
+  }
+  if (!deceased && m.City) {
+    inlineMetaParts.push(`📍 ${escapeHtml(m.City)}`);
+  }
+
+  const detailMetaParts = [];
+  if (deceased && m.Occupation) {
+    detailMetaParts.push(`💼 ${escapeHtml(m.Occupation)}`);
+  }
+  if (bdayMonthDay) {
+    detailMetaParts.push(`🎂 Born: ${escapeHtml(bdayMonthDay)}${birthYr ? ` (${birthYr})` : ''}`);
+  }
+  if (deceased && passedFormatted) {
+    detailMetaParts.push(`🕊️ Passed: ${escapeHtml(passedFormatted)}`);
+  }
+  if (deceased && m.City) {
+    detailMetaParts.push(`📍 ${escapeHtml(m.City)}`);
+  }
+
+  const botanicalSvg = `
+    <svg class="profile-hero-botanical" viewBox="0 0 420 130" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <path d="M-10,115 C35,85 65,45 95,8" />
+        <path d="M22,92 C8,76 6,58 18,46 C30,58 32,76 22,92 Z" />
+        <path d="M46,68 C32,52 32,34 45,22 C56,34 57,52 46,68 Z" />
+        <path d="M68,42 C56,28 58,12 70,2 C80,12 80,28 68,42 Z" />
+        <path d="M38,80 C56,74 72,80 78,94 C62,96 48,92 38,80 Z" />
+        <path d="M60,56 C78,50 94,56 100,70 C84,72 70,68 60,56 Z" />
+        <path d="M430,118 C382,86 352,46 322,6" />
+        <path d="M398,94 C412,78 414,60 402,48 C390,60 388,78 398,94 Z" />
+        <path d="M374,70 C388,54 388,36 375,24 C364,36 363,54 374,70 Z" />
+        <path d="M350,44 C362,30 360,14 348,4 C338,14 338,30 350,44 Z" />
+        <path d="M380,82 C362,76 346,82 340,96 C356,98 370,94 380,82 Z" />
+        <path d="M358,58 C340,52 324,58 318,72 C334,74 348,70 358,58 Z" />
+      </g>
+    </svg>
+  `;
 
   let html = `
-    <button class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
-    <div class="profile-sticky-header">
-      <div class="profile-header">
-        ${avatar}
-        <div class="profile-title">
-          <h2>${escapeHtml(m.FullName)}</h2>
-          ${m.Nickname ? `<div class="profile-sub">${escapeHtml(m.Nickname)}</div>` : ''}
-          ${deceased ? `<div class="profile-memorial-badge">🕊️ In Loving Memory • ${escapeHtml(lifespanBadge)}</div>` : ''}
-          <div class="profile-meta">
-            ${roleSummary ? `${escapeHtml(roleSummary)}` : ''}
-            ${m.Occupation ? `${roleSummary ? `<br/>💼 ${escapeHtml(m.Occupation)}` : `${escapeHtml(m.Occupation)}`}` : ''}
-            ${bdayMonthDay ? `<br/>🎂 Born: ${escapeHtml(bdayMonthDay)}${birthYr ? ` (${birthYr})` : ''}` : ''}
-            ${deceased && passedFormatted ? `<br/>🕊️ Passed: ${escapeHtml(passedFormatted)}` : ''}
-            ${m.City ? `<br/>📍 ${escapeHtml(m.City)}` : ''}
-          </div>
-        </div>
+    <div class="profile-sticky-header profile-hero-card ${deceased ? 'is-memorial-hero' : ''}">
+      <div class="profile-hero-banner">
+        ${botanicalSvg}
+        ${deceased ? `<div class="memorial-corner-pill">🕊️ In Loving Memory</div>` : ''}
+        <button class="close-drawer hero-close-btn" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
       </div>
 
-      <div class="action-row">
+      <div class="profile-hero-identity">
+        <div class="profile-hero-avatar-wrap">
+          ${avatar}
+        </div>
+        <h2 class="profile-hero-name">${escapeHtml(m.FullName)}</h2>
+        ${m.Nickname ? `<div class="profile-sub profile-hero-nick">“${escapeHtml(m.Nickname)}”</div>` : ''}
+        ${inlineMetaParts.length ? `<div class="profile-meta-inline">${inlineMetaParts.join(' <span class="meta-dot">•</span> ')}</div>` : ''}
+        ${detailMetaParts.length ? `<div class="profile-meta-subline">${detailMetaParts.join(' <span class="meta-dot">•</span> ')}</div>` : ''}
+      </div>
+
+      <div class="action-row profile-hero-actions">
         ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
         ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
         ${canEdit ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
