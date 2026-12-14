@@ -681,26 +681,62 @@ function generateDidYouKnow() {
 }
 
 function getRelationshipLabel(me, other) {
-  const getParent = (id) => {
+  if (!me || !other || me.MemberID === other.MemberID) return "relative";
+
+  const getDirectParentId = (id) => {
     const m = allMembers.find(x => x.MemberID === id);
     if (!m) return null;
-    if (m.Role === "Descendant") return m.RelatedToID;
+    if (m.Role === "Descendant") return m.RelatedToID || null;
     if (m.Role === "Spouse") {
       const partner = allMembers.find(x => x.MemberID === m.RelatedToID);
-      return partner ? partner.RelatedToID : null;
+      return partner && partner.Role === "Descendant" ? (partner.RelatedToID || null) : null;
     }
     return null;
   };
 
-  const myParent = getParent(me.MemberID);
-  const otherParent = getParent(other.MemberID);
-  const myGrandparent = myParent ? getParent(myParent) : null;
-  const otherGrandparent = otherParent ? getParent(otherParent) : null;
+  const isSpouseOf = (candidate, anchorId) => {
+    if (!candidate || !anchorId) return false;
+    if (candidate.Role === "Spouse" && candidate.RelatedToID === anchorId) return true;
+    const anchor = allMembers.find(x => x.MemberID === anchorId);
+    return Boolean(anchor && anchor.Role === "Spouse" && anchor.RelatedToID === candidate.MemberID);
+  };
 
-  if (myParent && myParent === other.MemberID) return other.Gender === "Female" ? "Mom" : "Dad";
-  if (otherParent && otherParent === me.MemberID) return other.Gender === "Female" ? "Daughter" : "Son";
-  if (myParent && myParent === otherParent) return other.Gender === "Female" ? "Sister" : "Brother";
-  if (myGrandparent && myGrandparent === otherParent) return other.Gender === "Female" ? "Tita / Aunt" : "Tito / Uncle";
+  const myParent = getDirectParentId(me.MemberID);
+  const otherParent = getDirectParentId(other.MemberID);
+  const myGrandparent = myParent ? getDirectParentId(myParent) : null;
+  const otherGrandparent = otherParent ? getDirectParentId(otherParent) : null;
+
+  // Direct parent or spouse of direct parent (e.g., Nat2 -> Oscar or Betty)
+  if (myParent && (myParent === other.MemberID || isSpouseOf(other, myParent))) {
+    return other.Gender === "Female" ? "Mom" : "Dad";
+  }
+
+  // Direct child or descendant of spouse (e.g., Betty -> Nat2)
+  if (otherParent && (otherParent === me.MemberID || isSpouseOf(me, otherParent))) {
+    return other.Gender === "Female" ? "Daughter" : "Son";
+  }
+
+  // Siblings
+  if (myParent && myParent === otherParent) {
+    return other.Gender === "Female" ? "Sister" : "Brother";
+  }
+
+  // Grandparent or spouse of grandparent
+  if (myGrandparent && (myGrandparent === other.MemberID || isSpouseOf(other, myGrandparent))) {
+    return other.Gender === "Female" ? "Lola" : "Lolo";
+  }
+
+  // Aunt / Uncle (parent's sibling or spouse of parent's sibling)
+  if (myGrandparent && otherParent && myGrandparent === otherParent) {
+    return other.Gender === "Female" ? "Tita / Aunt" : "Tito / Uncle";
+  }
+  if (myGrandparent && other.Role === "Spouse" && other.RelatedToID) {
+    const partnerParent = getDirectParentId(other.RelatedToID);
+    if (myGrandparent === partnerParent) {
+      return other.Gender === "Female" ? "Tita / Aunt" : "Tito / Uncle";
+    }
+  }
+
   if (myGrandparent && myGrandparent === otherGrandparent) return "Cousin";
   return "relative";
 }
@@ -1449,8 +1485,8 @@ function openProfile(memberId) {
 
   if (unreadNoteIds.size > 0) {
     markMemberNotesAsRead(m.MemberID);
-    renderTree();
     renderViewerStatus();
+    setTimeout(() => renderTree(), 0);
   }
 }
 
