@@ -19,6 +19,9 @@ let allMembers = [];
 let allWallNotes = [];
 let expandedWallTargets = new Set();
 let activeTreeFilter = "all";
+let expandedBranchIds = new Set();
+let hasInitializedDefaultExpansion = false;
+let recentlyExpandedBranchId = "";
 let selectedRole = "Descendant";
 let currentZoom = 1;
 let currentFormStep = 1;
@@ -136,7 +139,7 @@ function initTreeDragToPan() {
 
   viewport.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    if (e.target.closest(".member-card, button, a, input, select")) return;
+    if (e.target.closest(".member-card, .branch-toggle-btn, button, a, input, select")) return;
 
     isPointerDown = true;
     hasDragged = false;
@@ -390,6 +393,11 @@ async function fetchMembers() {
         PhotoCaption: String(m.PhotoCaption || m.Caption || "").trim()
       }));
 
+    if (!hasInitializedDefaultExpansion && allMembers.length > 0) {
+      initDefaultBranchExpansion();
+      hasInitializedDefaultExpansion = true;
+    }
+
     if (viewerId && !allMembers.some(m => m.MemberID === viewerId)) {
       viewerId = "";
       viewerPin = "";
@@ -414,7 +422,7 @@ async function fetchMembers() {
 }
 
 // ==========================================
-// 3. TREE RENDERING ENGINE (WITH BIRTH ORDER, BRANCH COLORING, FILTER & MEMORIAL SUPPORT)
+// 3. TREE RENDERING ENGINE (WITH ROOT + CHILDREN EXPANDED, POP-DOWN DESCENDANTS, BIRTH ORDER & BRANCH COLORING)
 // ==========================================
 function parseBirthDateValue(dateStr) {
   const clean = formatBirthDate(dateStr);
@@ -441,6 +449,86 @@ function getBranchToneIndex(branchKey, fallbackIndex = 0) {
   return (hash % BRANCH_TONE_COUNT) + 1;
 }
 
+function getDirectChildrenOf(parentPerson) {
+  if (!parentPerson) return [];
+  const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === parentPerson.MemberID);
+  const parentGroupIds = new Set([
+    parentPerson.MemberID,
+    ...spouses.map(s => s.MemberID).filter(Boolean)
+  ]);
+
+  const seenChildIds = new Set();
+  return allMembers
+    .filter(m => {
+      if (m.Role !== "Descendant") return false;
+      if (!parentGroupIds.has(m.RelatedToID)) return false;
+      if (!m.MemberID || seenChildIds.has(m.MemberID)) return false;
+      seenChildIds.add(m.MemberID);
+      return true;
+    })
+    .sort(compareBirthDates);
+}
+
+function initDefaultBranchExpansion() {
+  expandedBranchIds.clear();
+  const roots = allMembers.filter(m => m.Role === "Root" || !m.RelatedToID);
+  roots.forEach(root => {
+    expandedBranchIds.add(root.MemberID);
+    const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === root.MemberID);
+    spouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
+  });
+}
+
+function isBranchExpanded(person, spouses = []) {
+  if (expandedBranchIds.has(person.MemberID)) return true;
+  return spouses.some(sp => expandedBranchIds.has(sp.MemberID));
+}
+
+function toggleBranchExpansion(memberId, event) {
+  if (event) event.stopPropagation();
+  const person = allMembers.find(m => m.MemberID === memberId);
+  if (!person) return;
+
+  const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === person.MemberID);
+  const groupIds = [person.MemberID, ...spouses.map(s => s.MemberID)];
+  const currentlyExpanded = isBranchExpanded(person, spouses);
+
+  if (currentlyExpanded) {
+    groupIds.forEach(id => expandedBranchIds.delete(id));
+    if (recentlyExpandedBranchId === memberId) recentlyExpandedBranchId = "";
+  } else {
+    groupIds.forEach(id => expandedBranchIds.add(id));
+    recentlyExpandedBranchId = memberId;
+  }
+
+  renderTree();
+  setTimeout(() => {
+    const node = document.getElementById(`node-${memberId}`);
+    if (node) {
+      node.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    }
+  }, 40);
+}
+
+function expandAncestorsForMember(memberId) {
+  let current = allMembers.find(m => m.MemberID === memberId);
+  const visited = new Set();
+
+  while (current && !visited.has(current.MemberID)) {
+    visited.add(current.MemberID);
+    if (!current.RelatedToID) break;
+
+    const parent = allMembers.find(m => m.MemberID === current.RelatedToID);
+    if (!parent) break;
+
+    expandedBranchIds.add(parent.MemberID);
+    const parentSpouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === parent.MemberID);
+    parentSpouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
+
+    current = parent;
+  }
+}
+
 function renderTree() {
   const container = document.getElementById("tree-root");
   if (!container) return;
@@ -465,27 +553,29 @@ function renderTree() {
   }
 
   container.innerHTML = `<ul>${branchesHtml}</ul>`;
+  recentlyExpandedBranchId = "";
 }
 
 function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex = 0) {
   const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === person.MemberID);
-  const parentIds = [person.MemberID, ...spouses.map(s => s.MemberID)];
-  const children = allMembers
-    .filter(m => m.Role === "Descendant" && parentIds.includes(m.RelatedToID))
-    .sort(compareBirthDates);
+  const children = getDirectChildrenOf(person);
 
   const personTone =
     person.Role === "Descendant"
       ? (activeTone || getBranchToneIndex(person.MemberID, siblingIndex))
       : activeTone;
 
-  const childBranches = children
-    .map((child, idx) => {
-      const orderMeta = children.length > 1 ? { index: idx, total: children.length } : null;
-      const childTone = activeTone || getBranchToneIndex(child.MemberID, idx);
-      return buildBranchHTML(child, orderMeta, childTone, idx);
-    })
-    .filter(Boolean);
+  const isExpanded = isBranchExpanded(person, spouses);
+
+  const childBranches = isExpanded
+    ? children
+        .map((child, idx) => {
+          const orderMeta = children.length > 1 ? { index: idx, total: children.length } : null;
+          const childTone = activeTone || getBranchToneIndex(child.MemberID, idx);
+          return buildBranchHTML(child, orderMeta, childTone, idx);
+        })
+        .filter(Boolean)
+    : [];
 
   const visibleSpouses = spouses.filter(matchesActiveTreeFilter);
   const personMatches = matchesActiveTreeFilter(person);
@@ -494,7 +584,21 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
     return "";
   }
 
-  let nodeHTML = `<div class="couple-group">`;
+  const safeId = String(person.MemberID).replace(/'/g, "\\'");
+  const toggleButtonHtml = children.length > 0
+    ? `
+      <button
+        type="button"
+        class="branch-toggle-btn ${isExpanded ? "is-open" : "is-collapsed"}"
+        title="${isExpanded ? "Collapse descendants" : "Pop down descendants"}"
+        onclick="toggleBranchExpansion('${safeId}', event)"
+      >
+        ${isExpanded ? `▴ Hide (${children.length})` : `▾ ${children.length} ${children.length === 1 ? "child" : "children"}`}
+      </button>
+    `
+    : "";
+
+  let nodeHTML = `<div class="couple-group ${children.length > 0 ? "has-children" : ""} ${isExpanded && childBranches.length > 0 ? "is-branch-expanded" : "is-branch-collapsed"}">`;
   if (personMatches) {
     nodeHTML += buildCardHTML(person, birthOrderInfo, personTone);
   }
@@ -502,9 +606,10 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
     const needsConnector = personMatches || nodeHTML.includes("member-card");
     nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null, personTone);
   });
-  nodeHTML += `</div>`;
+  nodeHTML += `${toggleButtonHtml}</div>`;
 
-  const childrenHTML = childBranches.length > 0 ? `<ul>${childBranches.join("")}</ul>` : "";
+  const popClass = recentlyExpandedBranchId === person.MemberID ? "pop-down-enter" : "";
+  const childrenHTML = childBranches.length > 0 ? `<ul class="${popClass}">${childBranches.join("")}</ul>` : "";
   return `<li>${nodeHTML}${childrenHTML}</li>`;
 }
 
@@ -1399,8 +1504,12 @@ function centerOnPrimitivoAndMonica(shouldOpenProfile = false, scrollBehavior = 
 
 function focusMember(memberId, shouldOpenProfile = true) {
   const target = allMembers.find(m => m.MemberID === memberId);
-  if (target && !matchesActiveTreeFilter(target)) {
-    setTreeFilter("all");
+  if (target) {
+    if (!matchesActiveTreeFilter(target)) {
+      setTreeFilter("all");
+    }
+    expandAncestorsForMember(memberId);
+    renderTree();
   }
 
   const node = document.getElementById(`node-${memberId}`);
@@ -2433,28 +2542,6 @@ function getParentsOf(person) {
     return partner ? getParentsOf(partner) : [];
   }
   return [];
-}
-
-function getDirectChildrenOf(parentPerson) {
-  if (!parentPerson) return [];
-
-  const spouses = getSpousesOf(parentPerson);
-  const parentGroupIds = new Set([
-    parentPerson.MemberID,
-    ...spouses.map(s => s.MemberID).filter(Boolean)
-  ]);
-
-  const seenChildIds = new Set();
-
-  return allMembers
-    .filter(m => {
-      if (m.Role !== "Descendant") return false;
-      if (!parentGroupIds.has(m.RelatedToID)) return false;
-      if (!m.MemberID || seenChildIds.has(m.MemberID)) return false;
-      seenChildIds.add(m.MemberID);
-      return true;
-    })
-    .sort(compareBirthDates);
 }
 
 function getAuntsAndUnclesOf(person) {
