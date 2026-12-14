@@ -5,7 +5,8 @@ const CONFIG = {
   APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx0TUg36lYtFyYuJfeC-z87BEUGpdVMcnrK7nNRKL9_TXM7nAIzsdUmrP6788So07DW4Q/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
-  FAMILY_NAME: "Bernaldez Family Tree"
+  FAMILY_NAME: "Bernaldez Family Tree",
+  LIVING_BANNER_URL: "https://res.cloudinary.com/di1fg6nu/image/upload/v1797165369/945684727_1526468515963404_7625397354200632799_n.jpg"
 };
 
 const THEME_STORAGE_KEY = "family_tree_theme";
@@ -706,27 +707,22 @@ function getRelationshipLabel(me, other) {
   const myGrandparent = myParent ? getDirectParentId(myParent) : null;
   const otherGrandparent = otherParent ? getDirectParentId(otherParent) : null;
 
-  // Direct parent or spouse of direct parent (e.g., Nat2 -> Oscar or Betty)
   if (myParent && (myParent === other.MemberID || isSpouseOf(other, myParent))) {
     return other.Gender === "Female" ? "Mom" : "Dad";
   }
 
-  // Direct child or descendant of spouse (e.g., Betty -> Nat2)
   if (otherParent && (otherParent === me.MemberID || isSpouseOf(me, otherParent))) {
     return other.Gender === "Female" ? "Daughter" : "Son";
   }
 
-  // Siblings
   if (myParent && myParent === otherParent) {
     return other.Gender === "Female" ? "Sister" : "Brother";
   }
 
-  // Grandparent or spouse of grandparent
   if (myGrandparent && (myGrandparent === other.MemberID || isSpouseOf(other, myGrandparent))) {
     return other.Gender === "Female" ? "Lola" : "Lolo";
   }
 
-  // Grandchild (other is a child/descendant linked through one of my children or their spouses)
   const getDirectChildrenIds = (parentId) => {
     const parent = allMembers.find(x => x.MemberID === parentId);
     if (!parent) return [];
@@ -755,7 +751,6 @@ function getRelationshipLabel(me, other) {
     }
   }
 
-  // Aunt / Uncle (parent's sibling or spouse of parent's sibling)
   if (myGrandparent && otherParent && myGrandparent === otherParent) {
     return other.Gender === "Female" ? "Tita / Aunt" : "Tito / Uncle";
   }
@@ -797,7 +792,6 @@ function clearAdminSession() {
   sessionStorage.removeItem("family_tree_is_admin");
   sessionStorage.removeItem("family_tree_admin_token");
 }
-
 
 const WALL_SEEN_STORAGE_KEY = "family_tree_wall_seen_v1";
 
@@ -1497,10 +1491,17 @@ function openProfile(memberId) {
     </svg>
   `;
 
+  const livingBannerUrl = String(CONFIG.LIVING_BANNER_URL || "").trim();
+  const bannerContent = deceased
+    ? botanicalSvg
+    : (livingBannerUrl
+        ? `<img class="profile-hero-banner-img" src="${escapeHtml(livingBannerUrl)}" alt="Primitivo Monica Bernaldez Clan - PRIMOBER" />`
+        : botanicalSvg);
+
   let html = `
-    <div class="profile-sticky-header profile-hero-card ${deceased ? 'is-memorial-hero' : ''}">
-      <div class="profile-hero-banner">
-        ${botanicalSvg}
+    <div class="profile-sticky-header profile-hero-card ${deceased ? 'is-memorial-hero' : 'is-living-hero'}">
+      <div class="profile-hero-banner ${deceased ? 'is-memorial-banner' : 'is-living-banner'}">
+        ${bannerContent}
         ${deceased ? `<div class="memorial-corner-pill">🕊️ In Loving Memory</div>` : ''}
         <button class="close-drawer hero-close-btn" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
       </div>
@@ -1683,7 +1684,6 @@ function openLeaveNoteModal(targetMemberId) {
     : (fallbackPool[0] ? fallbackPool[0].MemberID : "");
 
   const optionsHtml = fallbackPool.map(rel => {
-    // What rel IS to target (e.g., if target is Mom, rel is "Son" / "Daughter")
     const relTag = getRelationshipLabel(target, rel);
     const displayName = rel.Nickname ? `${rel.FullName} (${rel.Nickname})` : rel.FullName;
     const suffix = relTag && relTag !== "relative" ? ` (${relTag})` : "";
@@ -1765,7 +1765,6 @@ async function submitWallNote(e, targetMemberId) {
   const authorMember = allMembers.find(m => m.MemberID === authorId);
   const targetMember = allMembers.find(m => m.MemberID === targetMemberId);
   const authorDisplayName = authorMember ? (authorMember.FullName || authorMember.Nickname || "") : "";
-  // What authorMember IS to targetMember (e.g., "Son" on Mom's wall)
   const relLabel = authorMember && targetMember ? getRelationshipLabel(targetMember, authorMember) : "";
   const formattedRel = relLabel && relLabel !== "relative" ? relLabel : "";
 
@@ -1847,7 +1846,6 @@ async function deleteWallNote(noteId, targetMemberId) {
     alert("Failed to delete note.");
   }
 }
-
 
 // ==========================================
 // 6. STEP WIZARD FORM + CLOUDINARY UPLOAD
@@ -3370,7 +3368,6 @@ function locateGameWinnerOnTree(memberId) {
   closeFamilyGame();
   focusMember(memberId, true);
 }
-
 
 function openPhotoLightbox(photoUrl, captionText) {
   if (!photoUrl) return;
