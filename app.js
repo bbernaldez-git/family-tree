@@ -1602,7 +1602,8 @@ function openLeaveNoteModal(targetMemberId) {
     : (fallbackPool[0] ? fallbackPool[0].MemberID : "");
 
   const optionsHtml = fallbackPool.map(rel => {
-    const relTag = getRelationshipLabel(rel, target);
+    // What rel IS to target (e.g., if target is Mom, rel is "Son" / "Daughter")
+    const relTag = getRelationshipLabel(target, rel);
     const displayName = rel.Nickname ? `${rel.FullName} (${rel.Nickname})` : rel.FullName;
     const suffix = relTag && relTag !== "relative" ? ` (${relTag})` : "";
     return `<option value="${escapeHtml(rel.MemberID)}" ${rel.MemberID === defaultAuthorId ? "selected" : ""}>${escapeHtml(displayName + suffix)}</option>`;
@@ -1683,7 +1684,8 @@ async function submitWallNote(e, targetMemberId) {
   const authorMember = allMembers.find(m => m.MemberID === authorId);
   const targetMember = allMembers.find(m => m.MemberID === targetMemberId);
   const authorDisplayName = authorMember ? (authorMember.FullName || authorMember.Nickname || "") : "";
-  const relLabel = authorMember && targetMember ? getRelationshipLabel(authorMember, targetMember) : "";
+  // What authorMember IS to targetMember (e.g., "Son" on Mom's wall)
+  const relLabel = authorMember && targetMember ? getRelationshipLabel(targetMember, authorMember) : "";
   const formattedRel = relLabel && relLabel !== "relative" ? relLabel : "";
 
   btn.disabled = true;
