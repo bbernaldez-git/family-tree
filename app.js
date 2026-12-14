@@ -2,7 +2,7 @@
 // 1. CONFIGURATION
 // ==========================================
 const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbxMB7dI-EkWztqrVG2-Fj7GauZXCmxmvRsn6SnGQAzJEiKRwkLKOc435-TnkiUX7CdB4A/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx1tIAvgQGoDhh5WkT6pYuhdaQv4rSP4gGjo2nmKRsr8Ufm5mVc0D8JvXvbWrgyLO4qTA/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "Bernaldez Family Tree"
@@ -15,6 +15,8 @@ const TOTAL_FORM_STEPS = 3;
 const MAX_GAME_ROUNDS = 10;
 
 let allMembers = [];
+let allWallNotes = [];
+let expandedWallTargets = new Set();
 let activeTreeFilter = "all";
 let selectedRole = "Descendant";
 let currentZoom = 1;
@@ -366,6 +368,7 @@ async function fetchMembers() {
     const data = await res.json();
     const seenIds = new Set();
 
+    allWallNotes = Array.isArray(data.wallNotes) ? data.wallNotes : [];
     allMembers = (data.members || [])
       .filter(hasValidName)
       .filter(m => {
@@ -1371,9 +1374,276 @@ function openProfile(memberId) {
     html += `</div>`;
   }
 
+  html += renderWallNotesSection(m);
+
   document.getElementById("profile-drawer-content").innerHTML = html;
   document.getElementById("profile-overlay").style.display = "flex";
 }
+
+// ==========================================
+// 5B. FAMILY WALL & NOTES (ALL PROFILES + PIN)
+// ==========================================
+function formatRelativeTime(isoStr) {
+  if (!isoStr) return "Just now";
+  const ts = Date.parse(isoStr);
+  if (Number.isNaN(ts)) return "Recently";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} ${mins === 1 ? "min" : "mins"} ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} ${days === 1 ? "day" : "days"} ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return `${weeks} ${weeks === 1 ? "week" : "weeks"} ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months} ${months === 1 ? "month" : "months"} ago`;
+  const years = Math.floor(days / 365);
+  return `${years} ${years === 1 ? "year" : "years"} ago`;
+}
+
+function getNotesForMember(targetMemberId) {
+  return allWallNotes
+    .filter(n => n.TargetMemberID === targetMemberId)
+    .sort((a, b) => new Date(b.CreatedAt) - new Date(a.CreatedAt));
+}
+
+function toggleExpandWallNotes(targetMemberId) {
+  if (expandedWallTargets.has(targetMemberId)) {
+    expandedWallTargets.delete(targetMemberId);
+  } else {
+    expandedWallTargets.add(targetMemberId);
+  }
+  openProfile(targetMemberId);
+}
+
+function renderWallNotesSection(targetMember) {
+  const targetId = targetMember.MemberID;
+  const notes = getNotesForMember(targetId);
+  const isExpanded = expandedWallTargets.has(targetId);
+  const visibleNotes = isExpanded ? notes : notes.slice(0, 2);
+  const hasAdminAccess = Boolean(isAdmin && adminToken);
+  const safeTargetId = String(targetId).replace(/'/g, "\\'");
+
+  const listHtml = notes.length
+    ? visibleNotes.map(note => {
+        const canDeleteNote = hasAdminAccess || (viewerId && note.AuthorMemberID === viewerId);
+        const safeNoteId = String(note.NoteID).replace(/'/g, "\\'");
+        return `
+          <div class="wall-note-card">
+            <div class="wall-note-top">
+              <div class="wall-note-author-wrap">
+                <span>From: <strong>${escapeHtml(note.AuthorName || "Relative")}</strong></span>
+                ${note.RelationLabel ? `<span class="wall-note-rel">${escapeHtml(note.RelationLabel)}</span>` : ""}
+                ${note.Verified ? `<span class="wall-verified-badge" title="PIN Verified Relative">✓</span>` : ""}
+              </div>
+              <div class="wall-note-meta">
+                <span>${escapeHtml(formatRelativeTime(note.CreatedAt))}</span>
+                ${canDeleteNote ? `<button type="button" class="wall-note-delete" title="Delete note" onclick="deleteWallNote('${safeNoteId}', '${safeTargetId}')">×</button>` : ""}
+              </div>
+            </div>
+            <p class="wall-note-message">${escapeHtml(note.Message)}</p>
+          </div>
+        `;
+      }).join("")
+    : `<div class="wall-empty">No notes yet for ${escapeHtml(targetMember.Nickname || targetMember.FullName)}. Be the first to leave a message!</div>`;
+
+  const viewAllHtml = !isExpanded && notes.length > 2
+    ? `<button type="button" class="wall-view-all-btn" onclick="toggleExpandWallNotes('${safeTargetId}')">View all ${notes.length} notes</button>`
+    : (isExpanded && notes.length > 2
+      ? `<button type="button" class="wall-view-all-btn" onclick="toggleExpandWallNotes('${safeTargetId}')">Show fewer notes</button>`
+      : "");
+
+  return `
+    <div class="wall-section" id="wall-section-${escapeHtml(targetId)}">
+      <div class="wall-header">
+        <h3 class="wall-heading">💬 Family Wall & Notes</h3>
+        <span class="wall-count-pill">${notes.length} ${notes.length === 1 ? "note" : "notes"}</span>
+      </div>
+      <div class="wall-list">${listHtml}</div>
+      ${viewAllHtml}
+      <button type="button" class="btn-primary wall-leave-btn" onclick="openLeaveNoteModal('${safeTargetId}')">✍️ Leave a Note</button>
+    </div>
+  `;
+}
+
+function openLeaveNoteModal(targetMemberId) {
+  const target = allMembers.find(m => m.MemberID === targetMemberId);
+  if (!target) return;
+
+  const targetLabel = target.Nickname || target.FullName;
+  const livingRelatives = allMembers
+    .filter(m => !isDeceased(m) && m.MemberID !== target.MemberID)
+    .sort((a, b) => (a.Nickname || a.FullName).localeCompare(b.Nickname || b.FullName));
+
+  const fallbackPool = livingRelatives.length
+    ? livingRelatives
+    : allMembers.filter(m => !isDeceased(m));
+
+  const defaultAuthorId = viewerId && fallbackPool.some(m => m.MemberID === viewerId)
+    ? viewerId
+    : (fallbackPool[0] ? fallbackPool[0].MemberID : "");
+
+  const optionsHtml = fallbackPool.map(rel => {
+    const relTag = getRelationshipLabel(rel, target);
+    const displayName = rel.Nickname ? `${rel.FullName} (${rel.Nickname})` : rel.FullName;
+    const suffix = relTag && relTag !== "relative" ? ` (${relTag})` : "";
+    return `<option value="${escapeHtml(rel.MemberID)}" ${rel.MemberID === defaultAuthorId ? "selected" : ""}>${escapeHtml(displayName + suffix)}</option>`;
+  }).join("");
+
+  const safeTargetId = String(target.MemberID).replace(/'/g, "\\'");
+
+  document.getElementById("profile-drawer-content").innerHTML = `
+    <button type="button" class="close-drawer" onclick="openProfile('${safeTargetId}')">×</button>
+    <h2 style="margin:0 0 14px;">Leave a Note for ${escapeHtml(targetLabel)}</h2>
+
+    <form id="leave-note-form" onsubmit="submitWallNote(event, '${safeTargetId}')">
+      <div class="form-group">
+        <label for="NoteAuthorSelect">Your Name (Relative) *</label>
+        <select id="NoteAuthorSelect" required>
+          <option value="">-- Select your name --</option>
+          ${optionsHtml}
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="NoteAuthorPin">PIN (Required to verify & post) *</label>
+        <input
+          type="password"
+          id="NoteAuthorPin"
+          inputmode="numeric"
+          pattern="[0-9]{4,8}"
+          placeholder="Enter your 4–8 digit PIN"
+          value="${escapeHtml(viewerPin || "")}"
+          required
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="form-group">
+        <label for="NoteMessageInput">Your Message / Memory *</label>
+        <textarea
+          id="NoteMessageInput"
+          class="wall-textarea"
+          placeholder="Write a memory, greeting, or note for ${escapeHtml(targetLabel)}..."
+          required
+        ></textarea>
+      </div>
+
+      <div id="note-form-error" style="color:#dc2626; font-size:0.82rem; min-height:18px; margin-bottom:8px;"></div>
+
+      <button type="submit" id="post-note-btn" class="btn-primary wall-leave-btn">Post Note to Family Wall</button>
+    </form>
+  `;
+  document.getElementById("profile-overlay").style.display = "flex";
+}
+
+async function submitWallNote(e, targetMemberId) {
+  e.preventDefault();
+  const authorSelect = document.getElementById("NoteAuthorSelect");
+  const pinInput = document.getElementById("NoteAuthorPin");
+  const msgInput = document.getElementById("NoteMessageInput");
+  const errEl = document.getElementById("note-form-error");
+  const btn = document.getElementById("post-note-btn");
+
+  const authorId = (authorSelect?.value || "").trim();
+  const enteredPin = (pinInput?.value || "").trim();
+  const message = (msgInput?.value || "").trim();
+
+  if (!authorId) {
+    if (errEl) errEl.textContent = "Please select your name from the list.";
+    return;
+  }
+  if (!enteredPin || !/^[0-9]{4,8}$/.test(enteredPin)) {
+    if (errEl) errEl.textContent = "Please enter your valid 4–8 digit PIN before posting.";
+    return;
+  }
+  if (!message) {
+    if (errEl) errEl.textContent = "Please enter a message or note.";
+    return;
+  }
+
+  const authorMember = allMembers.find(m => m.MemberID === authorId);
+  const targetMember = allMembers.find(m => m.MemberID === targetMemberId);
+  const relLabel = authorMember && targetMember ? getRelationshipLabel(authorMember, targetMember) : "";
+  const formattedRel = relLabel && relLabel !== "relative" ? relLabel : "";
+
+  btn.disabled = true;
+  btn.textContent = "Verifying & Posting...";
+  if (errEl) errEl.textContent = "";
+
+  try {
+    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "addWallNote",
+        TargetMemberID: targetMemberId,
+        AuthorMemberID: authorId,
+        RelationLabel: formattedRel,
+        Message: message,
+        ProfilePIN: enteredPin,
+        isAdmin: Boolean(isAdmin && adminToken),
+        adminToken: isAdmin && adminToken ? adminToken : ""
+      })
+    });
+    const result = await res.json();
+
+    if ((result.status === "success" || result.ok) && result.note) {
+      allWallNotes.unshift(result.note);
+      if (!viewerId) {
+        viewerId = authorId;
+        localStorage.setItem("family_tree_me_id", viewerId);
+      }
+      if (viewerId === authorId) {
+        viewerPin = enteredPin;
+        sessionStorage.setItem("family_tree_me_pin", viewerPin);
+      }
+      openProfile(targetMemberId);
+    } else {
+      if (errEl) {
+        errEl.textContent = result.message || result.error || "Could not verify PIN or post note.";
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    if (errEl) errEl.textContent = "Network error while posting note. Please try again.";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Post Note to Family Wall";
+  }
+}
+
+async function deleteWallNote(noteId, targetMemberId) {
+  const hasAdminAccess = Boolean(isAdmin && adminToken);
+  const confirmed = confirm("Delete this note from the family wall?");
+  if (!confirmed) return;
+
+  try {
+    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "deleteWallNote",
+        NoteID: noteId,
+        ActorMemberID: viewerId,
+        ProfilePIN: viewerPin,
+        isAdmin: hasAdminAccess,
+        adminToken: hasAdminAccess ? adminToken : ""
+      })
+    });
+    const result = await res.json();
+    if (result.status === "success" || result.ok) {
+      allWallNotes = allWallNotes.filter(n => n.NoteID !== noteId);
+      openProfile(targetMemberId);
+    } else {
+      alert(result.message || "Could not delete note.");
+    }
+  } catch (err) {
+    console.error(err);
+    alert("Failed to delete note.");
+  }
+}
+
 
 // ==========================================
 // 6. STEP WIZARD FORM + CLOUDINARY UPLOAD
