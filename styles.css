@@ -1233,7 +1233,6 @@ button.wizard-step-pill.done {
   }
 }
 
-
 /* ==========================================
    9. FAMILY WALL & NOTES (ALL PROFILES + PIN)
    ========================================== */
@@ -1532,7 +1531,7 @@ button.wizard-step-pill.done {
 }
 
 /* ==========================================
-   12. CENTERED BOTANICAL / MEMORIAL PROFILE HEADER
+   12. CENTERED BOTANICAL / MEMORIAL & CLAN PROFILE HEADER
    ========================================== */
 .drawer-card:has(.profile-hero-card) {
   padding-top: 0;
@@ -1562,8 +1561,38 @@ button.wizard-step-pill.done {
   overflow: hidden;
 }
 
+.profile-hero-banner.is-living-banner {
+  background: linear-gradient(135deg, #1b3b6f 0%, #2f5233 55%, #b8860b 100%);
+}
+
+.profile-hero-banner-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  pointer-events: none;
+}
+
+.profile-hero-banner.is-living-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(12, 20, 28, 0.14) 0%,
+    rgba(12, 20, 28, 0.36) 100%
+  );
+  pointer-events: none;
+}
+
 [data-theme="dark"] .profile-hero-banner {
   background: linear-gradient(180deg, rgba(122, 158, 126, 0.22) 0%, rgba(122, 158, 126, 0.05) 100%);
+}
+
+[data-theme="dark"] .profile-hero-banner.is-living-banner {
+  background: linear-gradient(135deg, #142b52 0%, #244027 55%, #8c6508 100%);
 }
 
 .profile-hero-botanical {
