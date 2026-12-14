@@ -1530,3 +1530,170 @@ button.wizard-step-pill.done {
   padding-top: 8px;
   padding-right: 2px;
 }
+
+/* ==========================================
+   12. CENTERED BOTANICAL / MEMORIAL PROFILE HEADER
+   ========================================== */
+.drawer-card:has(.profile-hero-card) {
+  padding-top: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.drawer-card:has(.profile-hero-card) .profile-scroll-body {
+  padding-left: 22px;
+  padding-right: 22px;
+}
+
+.profile-sticky-header.profile-hero-card {
+  position: relative;
+  padding: 0 20px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  text-align: center;
+}
+
+.profile-hero-banner {
+  position: relative;
+  height: 112px;
+  margin: 0 -20px 0;
+  background: linear-gradient(180deg, rgba(141, 163, 126, 0.22) 0%, rgba(141, 163, 126, 0.06) 100%);
+  border-bottom: 1px solid rgba(141, 163, 126, 0.18);
+  overflow: hidden;
+}
+
+[data-theme="dark"] .profile-hero-banner {
+  background: linear-gradient(180deg, rgba(122, 158, 126, 0.22) 0%, rgba(122, 158, 126, 0.05) 100%);
+}
+
+.profile-hero-botanical {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: rgba(92, 114, 82, 0.26);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .profile-hero-botanical {
+  color: rgba(164, 194, 166, 0.22);
+}
+
+.memorial-corner-pill {
+  position: absolute;
+  top: 14px;
+  right: 54px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--accent-bg, #f3ead8);
+  color: var(--accent-ink, #6e4f1d);
+  border: 1px solid rgba(180, 154, 102, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
+.drawer-card .close-drawer.hero-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 4;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(4px);
+}
+
+[data-theme="dark"] .drawer-card .close-drawer.hero-close-btn {
+  background: rgba(30, 38, 32, 0.85);
+}
+
+.profile-hero-identity {
+  position: relative;
+  z-index: 2;
+  margin-top: -58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.profile-hero-avatar-wrap {
+  margin-bottom: 10px;
+}
+
+.profile-hero-identity .profile-avatar {
+  width: 112px;
+  height: 112px;
+  border: 4px solid var(--surface);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+  margin: 0 auto;
+}
+
+.profile-hero-name {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.profile-hero-nick {
+  margin-top: 2px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.profile-meta-inline {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.profile-meta-subline {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  opacity: 0.92;
+}
+
+.meta-dot {
+  opacity: 0.6;
+}
+
+.profile-hero-actions {
+  justify-content: center;
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
+@media (max-width: 480px) {
+  .memorial-corner-pill {
+    right: 50px;
+    font-size: 0.72rem;
+    padding: 4px 9px;
+  }
+  .profile-hero-name {
+    font-size: 1.42rem;
+  }
+  .profile-hero-identity .profile-avatar {
+    width: 100px;
+    height: 100px;
+  }
+}
