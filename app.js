@@ -467,13 +467,30 @@ function getDirectChildrenOf(parentPerson) {
     .sort(compareBirthDates);
 }
 
+function getMemberGenerationLevel(person, visited = new Set()) {
+  if (!person || visited.has(person.MemberID)) return 1;
+  visited.add(person.MemberID);
+  if (person.Role === "Root" || !person.RelatedToID) return 1;
+
+  const anchor = allMembers.find(m => m.MemberID === person.RelatedToID);
+  if (!anchor) return 1;
+
+  if (person.Role === "Spouse") {
+    return getMemberGenerationLevel(anchor, visited);
+  }
+  return getMemberGenerationLevel(anchor, visited) + 1;
+}
+
 function initDefaultBranchExpansion() {
   expandedBranchIds.clear();
-  const roots = allMembers.filter(m => m.Role === "Root" || !m.RelatedToID);
-  roots.forEach(root => {
-    expandedBranchIds.add(root.MemberID);
-    const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === root.MemberID);
-    spouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
+  allMembers.forEach(m => {
+    const gen = getMemberGenerationLevel(m);
+    // Keep Gen 1 (Root) expanded so Gen 2 is visible, while Gen 2 starts collapsed so Gen 3 descendants are hidden by default
+    if (gen === 1) {
+      expandedBranchIds.add(m.MemberID);
+      const spouses = allMembers.filter(sp => sp.Role === "Spouse" && sp.RelatedToID === m.MemberID);
+      spouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
+    }
   });
 }
 
@@ -632,6 +649,15 @@ function getBirthOrderBadge(orderInfo) {
   return `<span class="order-badge">#${orderInfo.index + 1}</span>`;
 }
 
+function getDeceasedYearSpan(m) {
+  const birthYr = String(getBirthYear(m.BirthDate) || "").trim();
+  const deathYr = String(getPassedYear(m) || "").trim();
+  if (birthYr && deathYr) return `${birthYr} - ${deathYr}`;
+  if (deathYr) return `? - ${deathYr}`;
+  if (birthYr) return `${birthYr} - ?`;
+  return "In Loving Memory";
+}
+
 function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const initials = getInitials(m.FullName);
   const avatar = m.PhotoURL
@@ -640,15 +666,18 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const deceased = isDeceased(m);
   const isMe = !deceased && m.MemberID === viewerId;
   const orderBadge = getBirthOrderBadge(birthOrderInfo);
-  const safeId = String(m.MemberID).replace(/'/g, "\\'");
+  const safeId = String(m.MemberID).replace(/'/g, "\'");
   const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
   const deceasedAttr = deceased ? `data-deceased="true"` : "";
-  const passedLabel = deceased ? formatLifespanBadge(m) : "";
 
   const unreadCount = getUnreadNotesForMember(m.MemberID).length;
   const unreadBadgeHtml = unreadCount > 0
     ? `<span class="unread-note-badge ${isMe ? 'has-me-offset' : ''}" title="${unreadCount} unread note${unreadCount === 1 ? '' : 's'}">💬 ${unreadCount}</span>`
     : "";
+
+  const subtitleHtml = deceased
+    ? `<div class="card-lifespan">${escapeHtml(getDeceasedYearSpan(m))}</div>`
+    : `<div class="card-nickname">${escapeHtml(m.Nickname || "")}</div>`;
 
   return `
     <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
@@ -657,8 +686,7 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
       ${unreadBadgeHtml}
       ${avatar}
       <div class="card-name">${escapeHtml(m.FullName)}</div>
-      ${m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : ''}
-      ${deceased ? `<div class="memorial-chip">🕊️ ${escapeHtml(passedLabel)}</div>` : ''}
+      ${subtitleHtml}
     </div>
   `;
 }
@@ -2232,6 +2260,35 @@ async function uploadToCloudinary(file) {
   return data.secure_url || "";
 }
 
+
+function getSecondaryDescendantCenterId(memberId, fallbackRelatedId = "") {
+  const member = allMembers.find(m => m.MemberID === memberId);
+  const startId = (member && member.RelatedToID) || fallbackRelatedId || "";
+  if (!startId) return memberId;
+
+  const chain = [];
+  let curr = allMembers.find(m => m.MemberID === startId);
+  const guard = new Set();
+
+  while (curr && !guard.has(curr.MemberID)) {
+    guard.add(curr.MemberID);
+    chain.unshift(curr);
+    if (curr.Role === "Spouse" && curr.RelatedToID) {
+      curr = allMembers.find(m => m.MemberID === curr.RelatedToID);
+    } else if (curr.Role === "Descendant" && curr.RelatedToID) {
+      curr = allMembers.find(m => m.MemberID === curr.RelatedToID);
+    } else {
+      break;
+    }
+  }
+
+  // Secondary descendant sits at index 1 in the descendant chain (after root/primary descendant)
+  if (chain.length >= 2) {
+    return chain[1].MemberID;
+  }
+  return startId || memberId;
+}
+
 async function submitMember(e) {
   e.preventDefault();
   if (!validateFormStep(1) || !validateFormStep(2)) return;
@@ -2343,9 +2400,17 @@ async function submitMember(e) {
       if (!isEdit) {
         const createdMember = allMembers.find(m => m.MemberID === result.memberId) || {
           FullName: payload.FullName,
-          Nickname: payload.Nickname
+          Nickname: payload.Nickname,
+          RelatedToID: payload.RelatedToID
         };
-        focusMember(result.memberId, false);
+        const secondaryDescendantId = getSecondaryDescendantCenterId(result.memberId, payload.RelatedToID);
+        if (secondaryDescendantId) {
+          expandAncestorsForMember(secondaryDescendantId);
+          renderTree();
+          focusMember(secondaryDescendantId, false);
+        } else {
+          focusMember(result.memberId, false);
+        }
         showWelcomeBanner(createdMember);
       } else {
         focusMember(result.memberId, true);
