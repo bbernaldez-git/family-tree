@@ -680,9 +680,6 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
 
   return `
     <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
-      <div class="card-banner-header">
-        <img src="clan-banner.jpg" alt="PRIMOBER" class="card-banner-header-img" />
-      </div>
       ${orderBadge}
       ${isMe ? '<span class="me-badge">You</span>' : ''}
       ${unreadBadgeHtml}
@@ -1570,12 +1567,8 @@ function openProfile(memberId) {
     </svg>
   `;
 
-  const livingBannerUrl = String(CONFIG.LIVING_BANNER_URL || "").trim();
-  const bannerContent = deceased
-    ? botanicalSvg
-    : (livingBannerUrl
-        ? `<img class="profile-hero-banner-img" src="${escapeHtml(livingBannerUrl)}" alt="Primitivo Monica Bernaldez Clan - PRIMOBER" />`
-        : botanicalSvg);
+  const cardHeaderBannerUrl = "clan-banner.jpg";
+  const bannerContent = `<img class="profile-hero-banner-img" src="${escapeHtml(cardHeaderBannerUrl)}" alt="Primitivo Monica Bernaldez Clan - PRIMOBER" />`;
 
   let html = `
     <div class="profile-sticky-header profile-hero-card ${deceased ? 'is-memorial-hero' : 'is-living-hero'}">
