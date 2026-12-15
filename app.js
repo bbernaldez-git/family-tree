@@ -409,9 +409,7 @@ async function fetchMembers() {
     renderViewerStatus();
     populateLineageOptions();
     populateFormHelpers();
-    generateDidYouKnow();
-
-    setTimeout(() => centerOnPrimitivoAndMonica(false, "auto"), 60);
+setTimeout(() => centerOnPrimitivoAndMonica(false, "auto"), 60);
   } catch (err) {
     console.error(err);
     alert("Could not load family tree. Check your Apps Script deployment.");
@@ -673,7 +671,6 @@ function showWelcomeBanner(member) {
   let banner = document.getElementById("welcome-banner");
 
   if (!banner) {
-    const dykBanner = document.getElementById("dyk-banner");
     banner = document.createElement("div");
     banner.id = "welcome-banner";
     banner.style.cssText = [
@@ -692,8 +689,9 @@ function showWelcomeBanner(member) {
       "z-index:16"
     ].join(";");
 
-    if (dykBanner && dykBanner.parentNode) {
-      dykBanner.parentNode.insertBefore(banner, dykBanner);
+    const searchWrap = document.querySelector(".search-wrap");
+    if (searchWrap && searchWrap.parentNode) {
+      searchWrap.parentNode.insertBefore(banner, searchWrap);
     } else {
       document.body.prepend(banner);
     }
@@ -727,63 +725,6 @@ function isImmediateFamily(personA, personB) {
 
   const label = getRelationshipLabel(personA, personB);
   return ["Mom", "Dad", "Daughter", "Son", "Sister", "Brother"].includes(label);
-}
-
-function generateDidYouKnow() {
-  const banner = document.getElementById("dyk-banner");
-  const textEl = document.getElementById("dyk-text");
-  if (!banner || !textEl || allMembers.length < 2) return;
-
-  const me = allMembers.find(m => m.MemberID === viewerId);
-  const facts = [];
-
-  const extractTags = (m) => {
-    const list = [];
-    (m.Sports || "").split(",").forEach(s => { if (s.trim()) list.push({ type: "sport", val: s.trim() }); });
-    (m.Hobbies || "").split(",").forEach(h => { if (h.trim()) list.push({ type: "hobby", val: h.trim() }); });
-    if (m.Occupation && m.Occupation.trim()) list.push({ type: "occupation", val: m.Occupation.trim() });
-    if (m.City && m.City.trim()) list.push({ type: "city", val: m.City.trim() });
-    return list;
-  };
-
-  const formatSentence = (personA, personB, match, isViewer) => {
-    const relLabel = isViewer ? getRelationshipLabel(personA, personB) : "";
-    const prefix = isViewer
-      ? `<strong>Did you know?</strong> You and ${relLabel ? `your ${relLabel}, ` : ""}<strong>${escapeHtml(personB.FullName)}</strong>`
-      : `<strong>Did you know?</strong> <strong>${escapeHtml(personA.FullName)}</strong> and <strong>${escapeHtml(personB.FullName)}</strong>`;
-
-    let action = "";
-    if (match.type === "sport") action = `both play <strong>${escapeHtml(match.val)}</strong>!`;
-    if (match.type === "hobby") action = `both enjoy <strong>${escapeHtml(match.val)}</strong>!`;
-    if (match.type === "occupation") action = `are both in <strong>${escapeHtml(match.val)}</strong>!`;
-    if (match.type === "city") action = `both live in <strong>${escapeHtml(match.val)}</strong>!`;
-
-    return `${prefix} ${action} <span class="dyk-link" onclick="focusMember('${escapeHtml(personB.MemberID)}')">View ${escapeHtml(personB.Nickname || personB.FullName)}'s Profile →</span>`;
-  };
-
-  const sourceList = me ? [me] : allMembers;
-  sourceList.forEach(pA => {
-    const tagsA = extractTags(pA);
-    allMembers.forEach(pB => {
-      if (pA.MemberID === pB.MemberID) return;
-      if (isImmediateFamily(pA, pB)) return;
-
-      const tagsB = extractTags(pB);
-      tagsA.forEach(tA => {
-        if (tagsB.some(tB => tB.type === tA.type && tB.val.toLowerCase() === tA.val.toLowerCase())) {
-          facts.push(formatSentence(pA, pB, tA, Boolean(me)));
-        }
-      });
-    });
-  });
-
-  if (facts.length > 0) {
-    const randomFact = facts[Math.floor(Math.random() * facts.length)];
-    textEl.innerHTML = randomFact;
-    banner.style.display = "flex";
-  } else {
-    banner.style.display = "none";
-  }
 }
 
 function getRelationshipLabel(me, other) {
@@ -1375,7 +1316,6 @@ function logoutViewer() {
   if (overlay) overlay.style.display = "none";
   renderViewerStatus();
   renderTree();
-  generateDidYouKnow();
 }
 
 async function deleteMember(memberId, isSelfRemoval = false) {
