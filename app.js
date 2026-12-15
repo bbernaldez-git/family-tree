@@ -7,6 +7,7 @@ const VIEWER_STORAGE_KEY = "primober_viewer_id_v1";
 const VIEWER_PIN_KEY = "primober_viewer_pin_v1";
 const VIEWER_MODE_KEY = "primober_viewer_mode_v1";
 const ADMIN_AUTH_KEY = "primober_admin_authed_v1";
+const ADMIN_TOKEN_KEY = "primober_admin_token_v1";
 const THEME_STORAGE_KEY = "primober_theme_v1";
 const WALL_LAST_SEEN_KEY = "primober_wall_last_seen_v1";
 
@@ -16,6 +17,7 @@ let allMembers = [];
 let viewerId = "";
 let viewerPin = "";
 let isAdminMode = false;
+let adminToken = "";
 let currentZoom = 1;
 let currentFormRole = "Descendant";
 let currentWizardStep = 1;
@@ -47,6 +49,28 @@ let gameState = {
   options: [],
   answered: false
 };
+
+function isApiSuccess(data) {
+  return Boolean(data && (data.ok === true || data.status === "success"));
+}
+
+function getApiError(data, fallback = "Request failed") {
+  if (!data) return fallback;
+  return data.error || data.message || fallback;
+}
+
+function normalizeWallNote(n) {
+  if (!n) return null;
+  const authorId = String(n.AuthorID || n.AuthorMemberID || "").trim();
+  const relationshipLabel = String(n.RelationshipLabel || n.RelationLabel || "").trim();
+  return {
+    ...n,
+    AuthorID: authorId,
+    AuthorMemberID: authorId,
+    RelationshipLabel: relationshipLabel,
+    RelationLabel: relationshipLabel
+  };
+}
 
 // ==========================================
 // 2. THEME & INITIALIZATION
@@ -205,10 +229,12 @@ async function loadAllNotesBackground() {
   try {
     const res = await fetch(`${API_URL}?action=getAllNotes`, { cache: "no-store" });
     const data = await res.json();
-    if (data && data.ok && Array.isArray(data.notes)) {
-      allNotesCache = data.notes;
+    const rawNotes = Array.isArray(data?.notes) ? data.notes : (Array.isArray(data?.wallNotes) ? data.wallNotes : []);
+    if (isApiSuccess(data) && Array.isArray(rawNotes)) {
+      const normalized = rawNotes.map(normalizeWallNote).filter(Boolean);
+      allNotesCache = normalized;
       const grouped = {};
-      data.notes.forEach(n => {
+      normalized.forEach(n => {
         const tid = n.TargetMemberID || n.MemberID;
         if (!tid) return;
         if (!grouped[tid]) grouped[tid] = [];
@@ -224,6 +250,7 @@ function restoreSessionState() {
   try {
     viewerId = localStorage.getItem(VIEWER_STORAGE_KEY) || "";
     viewerPin = localStorage.getItem(VIEWER_PIN_KEY) || "";
+    adminToken = localStorage.getItem(ADMIN_TOKEN_KEY) || "";
     const savedMode = localStorage.getItem(VIEWER_MODE_KEY) || "";
     const savedAdmin = localStorage.getItem(ADMIN_AUTH_KEY) === "true";
 
@@ -231,6 +258,7 @@ function restoreSessionState() {
       isAdminMode = true;
     } else if (savedMode === "guest") {
       isAdminMode = false;
+      adminToken = "";
       viewerId = "";
       viewerPin = "";
     }
@@ -249,8 +277,10 @@ function persistSessionState() {
     if (isAdminMode) {
       localStorage.setItem(ADMIN_AUTH_KEY, "true");
       localStorage.setItem(VIEWER_MODE_KEY, "admin");
+      if (adminToken) localStorage.setItem(ADMIN_TOKEN_KEY, adminToken);
     } else {
       localStorage.removeItem(ADMIN_AUTH_KEY);
+      localStorage.removeItem(ADMIN_TOKEN_KEY);
       localStorage.setItem(VIEWER_MODE_KEY, viewerId ? "member" : "guest");
     }
   } catch (_) {}
@@ -271,10 +301,11 @@ async function promptAdminPin() {
       body: JSON.stringify({ action: "verifyAdminPin", pin: cleanPin })
     });
     const data = await res.json();
-    if (data && data.ok) {
+    if (isApiSuccess(data)) {
+      adminToken = data.adminToken || "";
       return true;
     }
-    alert(data && data.error ? data.error : "Invalid Admin PIN.");
+    alert(getApiError(data, "Invalid Admin PIN."));
     return false;
   } catch (err) {
     alert("Could not verify Admin PIN: " + err.message);
@@ -295,12 +326,14 @@ async function enterAdminMode() {
 
 function logoutSession() {
   isAdminMode = false;
+  adminToken = "";
   viewerId = "";
   viewerPin = "";
   try {
     localStorage.removeItem(VIEWER_STORAGE_KEY);
     localStorage.removeItem(VIEWER_PIN_KEY);
     localStorage.removeItem(ADMIN_AUTH_KEY);
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
     localStorage.setItem(VIEWER_MODE_KEY, "guest");
   } catch (_) {}
 
@@ -421,6 +454,7 @@ function saveViewerSelection() {
   viewerId = chosenId;
   viewerPin = chosenPin;
   isAdminMode = false;
+  adminToken = "";
   persistSessionState();
   renderViewerSessionBar();
   closeViewerSelectModal();
@@ -444,7 +478,7 @@ async function loadFamilyTree() {
   try {
     const res = await fetch(`${API_URL}?action=getTree`, { cache: "no-store" });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error || "Failed to load family tree");
+    if (!isApiSuccess(data)) throw new Error(getApiError(data, "Failed to load family tree"));
 
     allMembers = Array.isArray(data.members) ? data.members : [];
     if (loader) loader.style.display = "none";
@@ -578,6 +612,9 @@ function buildSubtreeNode(member, depth = 1, animateBranchId = null) {
 
 function isDeceased(member) {
   if (!member) return false;
+  if (member.IsDeceased === true || String(member.IsDeceased || "").trim().toUpperCase() === "TRUE") {
+    return true;
+  }
   const status = String(member.Status || member.LifeStatus || member.LivingStatus || "").trim().toLowerCase();
   if (["deceased", "passed", "passed away", "in memoriam", "late", "dead"].includes(status)) {
     return true;
@@ -1037,9 +1074,10 @@ async function loadMemberNotes(memberId) {
       cache: "no-store"
     });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error || "Failed to load notes");
+    if (!isApiSuccess(data)) throw new Error(getApiError(data, "Failed to load notes"));
 
-    const notes = Array.isArray(data.notes) ? data.notes : [];
+    const rawNotes = Array.isArray(data.notes) ? data.notes : (Array.isArray(data.wallNotes) ? data.wallNotes : []);
+    const notes = rawNotes.map(normalizeWallNote).filter(Boolean);
     notesCacheByMember[memberId] = notes;
     renderMemberNotesWall(memberId, notes);
   } catch (err) {
@@ -1074,15 +1112,17 @@ function renderMemberNotesWall(memberId, notes, showAll = false) {
         ${visibleNotes.map(n => {
           const ts = normalizeNoteTimestamp(n.CreatedAt || n.Timestamp || n.Date);
           const isUnreadNote = lastSeen > 0 && ts > lastSeen;
-          const canDelete = isAdminMode || (viewerId && n.AuthorID === viewerId);
+          const authorId = n.AuthorID || n.AuthorMemberID || "";
+          const relLabel = n.RelationshipLabel || n.RelationLabel || "";
+          const canDelete = isAdminMode || (viewerId && authorId === viewerId);
           return `
             <div class="wall-note-card ${isUnreadNote ? "is-unread" : ""}">
               <div class="wall-note-top">
                 <div class="wall-note-author-wrap">
                   <strong>${escapeHtml(n.AuthorName || "Family Member")}</strong>
-                  ${n.RelationshipLabel ? `<span class="wall-note-rel">${escapeHtml(n.RelationshipLabel)}</span>` : ""}
+                  ${relLabel ? `<span class="wall-note-rel">${escapeHtml(relLabel)}</span>` : ""}
                   ${isUnreadNote ? `<span class="wall-new-pill">NEW</span>` : ""}
-                  ${n.AuthorID ? `<span class="wall-verified-badge" title="Verified Family Member">✓</span>` : ""}
+                  ${authorId ? `<span class="wall-verified-badge" title="Verified Family Member">✓</span>` : ""}
                 </div>
                 <div class="wall-note-meta">
                   <span>${escapeHtml(formatNoteDate(n.CreatedAt))}</span>
@@ -1247,6 +1287,7 @@ async function submitWallNote(e) {
     payload.authorId = "ADMIN";
     payload.authorName = authorNameInput.value.trim() || "Admin";
     payload.isAdmin = true;
+    payload.adminToken = adminToken;
   } else {
     const selectedAuthorId = (authorSelect && authorSelect.value) || viewerId;
     const enteredPin = pinInput ? pinInput.value.trim() : "";
@@ -1281,10 +1322,11 @@ async function submitWallNote(e) {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error || "Failed to post note");
+    if (!isApiSuccess(data)) throw new Error(getApiError(data, "Failed to post note"));
 
     closeLeaveNoteModal();
     await loadMemberNotes(targetMemberId);
+    await loadAllNotesBackground();
   } catch (err) {
     alert("Error posting note: " + err.message);
   } finally {
@@ -1305,13 +1347,15 @@ async function deleteWallNote(noteId, memberId) {
         noteId,
         authorId: isAdminMode ? "ADMIN" : viewerId,
         pin: isAdminMode ? "" : viewerPin,
-        isAdmin: isAdminMode
+        isAdmin: isAdminMode,
+        adminToken: isAdminMode ? adminToken : ""
       })
     });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error || "Could not delete note");
+    if (!isApiSuccess(data)) throw new Error(getApiError(data, "Could not delete note"));
 
     await loadMemberNotes(memberId);
+    await loadAllNotesBackground();
   } catch (err) {
     alert("Error deleting note: " + err.message);
   }
@@ -1785,7 +1829,9 @@ function setupAddMemberForm() {
         photoUrl: document.getElementById("m-photo-url").value.trim(),
         bio: document.getElementById("m-bio").value.trim(),
         photoBase64,
-        photoName
+        photoName,
+        isAdmin: true,
+        adminToken
       };
 
       const res = await fetch(API_URL, {
@@ -1793,9 +1839,9 @@ function setupAddMemberForm() {
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "Failed to save member");
+      if (!isApiSuccess(data)) throw new Error(getApiError(data, "Failed to save member"));
 
-      const savedId = isEditing ? editingMemberId : data.memberId;
+      const savedId = isEditing ? editingMemberId : (data.memberId || data.MemberID);
       closeAddMemberModal();
       await loadFamilyTree();
       if (savedId) focusMember(savedId);
@@ -1820,10 +1866,15 @@ async function deleteMemberRecord(memberId) {
   try {
     const res = await fetch(API_URL, {
       method: "POST",
-      body: JSON.stringify({ action: "deleteMember", memberId })
+      body: JSON.stringify({
+        action: "deleteMember",
+        memberId,
+        isAdmin: true,
+        adminToken
+      })
     });
     const data = await res.json();
-    if (!data.ok) throw new Error(data.error || "Failed to delete member");
+    if (!isApiSuccess(data)) throw new Error(getApiError(data, "Failed to delete member"));
 
     closeProfileDrawer();
     await loadFamilyTree();
