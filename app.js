@@ -1,2414 +1,1878 @@
 // ==========================================
-// 1. CONFIGURATION
+// 1. CONFIGURATION & APPLICATION STATE
 // ==========================================
-const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx0TUg36lYtFyYuJfeC-z87BEUGpdVMcnrK7nNRKL9_TXM7nAIzsdUmrP6788So07DW4Q/exec",
-  CLOUDINARY_CLOUD_NAME: "di1fg6nu",
-  CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
-  FAMILY_NAME: "PRIMOBER",
-  LIVING_BANNER_URL: "https://res.cloudinary.com/di1fg6nu/image/upload/v1797295520/image_4e979e1.jpg"
-};
+const API_URL = "https://script.google.com/macros/s/AKfycbx0TUg36lYtFyYuJfeC-z87BEUGpdVMcnrK7nNRKL9_TXM7nAIzsdUmrP6788So07DW4Q/exec";
 
-const THEME_STORAGE_KEY = "family_tree_theme";
-const FILTER_STORAGE_KEY = "family_tree_filter";
-const BRANCH_TONE_COUNT = 6;
-const TOTAL_FORM_STEPS = 3;
+const VIEWER_STORAGE_KEY = "primober_viewer_id_v1";
+const VIEWER_PIN_KEY = "primober_viewer_pin_v1";
+const VIEWER_MODE_KEY = "primober_viewer_mode_v1";
+const ADMIN_AUTH_KEY = "primober_admin_authed_v1";
+const THEME_STORAGE_KEY = "primober_theme_v1";
+const WALL_LAST_SEEN_KEY = "primober_wall_last_seen_v1";
+
 const MAX_GAME_ROUNDS = 10;
 
 let allMembers = [];
-let allWallNotes = [];
-let expandedWallTargets = new Set();
-let activeTreeFilter = "all";
-let expandedBranchIds = new Set();
-let hasInitializedDefaultExpansion = false;
-let recentlyExpandedBranchId = "";
-let selectedRole = "Descendant";
+let viewerId = "";
+let viewerPin = "";
+let isAdminMode = false;
 let currentZoom = 1;
-let currentFormStep = 1;
-let viewerId = localStorage.getItem("family_tree_me_id") || "";
-let viewerPin = sessionStorage.getItem("family_tree_me_pin") || "";
-let isAdmin = sessionStorage.getItem("family_tree_is_admin") === "true";
-let adminToken = sessionStorage.getItem("family_tree_admin_token") || "";
-let selectedLoginMemberId = "";
-let loginModalTab = "member";
+let currentFormRole = "Descendant";
+let currentWizardStep = 1;
+let editingMemberId = null;
+
+const collapsedBranchIds = new Set();
+
+const DEFAULT_PREFILLED_WIZARD = {
+  parentId: "M004",
+  birthOrder: "4",
+  gender: "Male",
+  city: "San Jose del Monte",
+  hobbies: "Basketball, Music",
+  sports: "Basketball"
+};
+
+let notesCacheByMember = {};
+let allNotesCache = [];
+let wallLastSeenMap = loadWallLastSeenMap();
 
 let gameState = {
   score: 0,
   streak: 0,
   round: 0,
   maxRounds: MAX_GAME_ROUNDS,
-  sessionPool: [],
   usedQuestionIds: new Set(),
+  sessionPool: [],
   currentTarget: null,
   options: [],
   answered: false
 };
 
 // ==========================================
-// 2. THEME, FILTER, DATE FORMATTING & INITIALIZATION
+// 2. THEME & INITIALIZATION
 // ==========================================
-function getPreferredTheme() {
-  const saved = localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === "light" || saved === "dark") return saved;
-  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
+function loadSavedTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === "dark" ? "dark" : "light";
+  } catch (_) {
+    return "light";
+  }
 }
 
 function applyTheme(theme) {
-  const mode = theme === "dark" ? "dark" : "light";
-  document.documentElement.setAttribute("data-theme", mode);
+  const safeTheme = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", safeTheme);
+  document.body.setAttribute("data-theme", safeTheme);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, safeTheme);
+  } catch (_) {}
+
   const btn = document.getElementById("theme-toggle-btn");
   if (btn) {
-    btn.textContent = mode === "dark" ? "☀️" : "🌙";
-    btn.title = mode === "dark" ? "Switch to light mode" : "Switch to dark mode";
+    btn.textContent = safeTheme === "dark" ? "☀️" : "🌙";
+    btn.title = safeTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode";
     btn.setAttribute("aria-label", btn.title);
   }
 }
 
 function toggleTheme() {
-  const current = document.documentElement.getAttribute("data-theme") || getPreferredTheme();
-  const next = current === "dark" ? "light" : "dark";
-  localStorage.setItem(THEME_STORAGE_KEY, next);
-  applyTheme(next);
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  applyTheme(current === "dark" ? "light" : "dark");
 }
 
-function setTreeFilter(_filterMode) {
-  activeTreeFilter = "all";
+function loadWallLastSeenMap() {
   try {
-    sessionStorage.setItem(FILTER_STORAGE_KEY, "all");
-  } catch (e) {}
-  renderTree();
-}
-
-function matchesActiveTreeFilter(_member) {
-  return true;
-}
-
-function updateHeritageFooter() {
-  const metaEl = document.getElementById("heritage-footer-meta");
-  if (!metaEl) return;
-  const totalCount = allMembers.length;
-  const branchCount = allMembers.filter(m => m.Role === "Descendant" && (!m.RelatedToID || allMembers.some(r => (r.Role === "Root" || !r.RelatedToID) && r.MemberID === m.RelatedToID))).length;
-  const parts = [];
-  if (totalCount > 0) parts.push(`Total Members: ${totalCount}`);
-  if (branchCount > 0) parts.push(`Branches: ${branchCount}`);
-  parts.push("© 2026 PRIMOBER Clan");
-  metaEl.textContent = parts.join("  |  ");
-}
-
-function syncMobileSearchActions() {
-  const isMobile = window.matchMedia("(max-width: 600px)").matches;
-  const searchWrap = document.querySelector(".search-wrap");
-  const headerActions = document.querySelector(".header-actions");
-  if (!searchWrap || !headerActions) return;
-
-  let mobileBar = document.getElementById("mobile-search-actions");
-  if (!mobileBar) {
-    mobileBar = document.createElement("div");
-    mobileBar.id = "mobile-search-actions";
-    mobileBar.className = "mobile-search-actions";
-    searchWrap.appendChild(mobileBar);
-  }
-
-  const qrBtn =
-    headerActions.querySelector('button[onclick*="openQrModal"]') ||
-    mobileBar.querySelector('button[onclick*="openQrModal"]');
-  const joinBtn =
-    headerActions.querySelector('button[onclick*="openJoinForm"]') ||
-    mobileBar.querySelector('button[onclick*="openJoinForm"]');
-
-  if (isMobile) {
-    if (qrBtn && qrBtn.parentElement !== mobileBar) mobileBar.appendChild(qrBtn);
-    if (joinBtn && joinBtn.parentElement !== mobileBar) mobileBar.appendChild(joinBtn);
-  } else {
-    if (qrBtn && qrBtn.parentElement !== headerActions) headerActions.appendChild(qrBtn);
-    if (joinBtn && joinBtn.parentElement !== headerActions) headerActions.appendChild(joinBtn);
-  }
-}
-
-function initTreeDragToPan() {
-  const viewport = document.querySelector(".tree-viewport");
-  if (!viewport || viewport.dataset.dragPanInit === "true") return;
-  viewport.dataset.dragPanInit = "true";
-
-  let isPointerDown = false;
-  let hasDragged = false;
-  let startX = 0;
-  let startY = 0;
-  let startScrollLeft = 0;
-  let startScrollTop = 0;
-
-  viewport.addEventListener("mousedown", (e) => {
-    if (e.button !== 0) return;
-    if (e.target.closest(".member-card, .branch-toggle-btn, button, a, input, select")) return;
-
-    isPointerDown = true;
-    hasDragged = false;
-    startX = e.clientX;
-    startY = e.clientY;
-    startScrollLeft = viewport.scrollLeft;
-    startScrollTop = window.scrollY;
-    viewport.classList.add("is-dragging");
-  });
-
-  window.addEventListener("mousemove", (e) => {
-    if (!isPointerDown) return;
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-      hasDragged = true;
-    }
-
-    if (hasDragged) {
-      viewport.scrollLeft = startScrollLeft - dx;
-      window.scrollTo({
-        top: Math.max(0, startScrollTop - dy),
-        behavior: "auto"
-      });
-    }
-  });
-
-  window.addEventListener("mouseup", () => {
-    if (!isPointerDown) return;
-    isPointerDown = false;
-    viewport.classList.remove("is-dragging");
-
-    if (hasDragged) {
-      const suppressClick = (clickEvt) => {
-        clickEvt.stopPropagation();
-      };
-      viewport.addEventListener("click", suppressClick, { capture: true, once: true });
-      setTimeout(() => {
-        viewport.removeEventListener("click", suppressClick, { capture: true });
-      }, 50);
-    }
-  });
-}
-
-function formatBirthDate(dateStr) {
-  if (!dateStr) return "";
-  const raw = String(dateStr).trim();
-  if (!raw) return "";
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    return raw;
-  }
-
-  const stripped = raw
-    .replace(/\s+\d{2}:\d{2}:\d{2}.*$/, "")
-    .trim();
-
-  const parsed = Date.parse(stripped || raw);
-  if (!Number.isNaN(parsed)) {
-    const d = new Date(parsed);
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    return `${yyyy}-${mm}-${dd}`;
-  }
-
-  return stripped || raw;
-}
-
-function getOrdinalSuffix(day) {
-  const n = Number(day);
-  if (!Number.isInteger(n) || n < 1 || n > 31) return "";
-  const mod100 = n % 100;
-  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
-  switch (n % 10) {
-    case 1: return `${n}st`;
-    case 2: return `${n}nd`;
-    case 3: return `${n}rd`;
-    default: return `${n}th`;
-  }
-}
-
-function formatMonthDay(dateStr) {
-  const clean = formatBirthDate(dateStr);
-  if (!clean) return "";
-
-  const months = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December"
-  ];
-
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
-  if (match) {
-    const monthIdx = Number(match[2]) - 1;
-    const dayNum = Number(match[3]);
-    const ordDay = getOrdinalSuffix(dayNum);
-    if (months[monthIdx] && ordDay) {
-      return `${ordDay} of ${months[monthIdx]}`;
-    }
-  }
-
-  const parsed = Date.parse(clean);
-  if (!Number.isNaN(parsed)) {
-    const d = new Date(parsed);
-    const ordDay = getOrdinalSuffix(d.getUTCDate());
-    if (ordDay) {
-      return `${ordDay} of ${months[d.getUTCMonth()]}`;
-    }
-  }
-
-  return clean;
-}
-
-function getBirthYear(birthDateStr) {
-  if (!birthDateStr) return null;
-  const raw = String(birthDateStr).trim();
-  if (/^\d{4}$/.test(raw)) {
-    const yr = Number(raw);
-    return yr >= 1800 && yr <= 2100 ? yr : null;
-  }
-  const clean = formatBirthDate(raw);
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
-  if (!match) return null;
-  const yr = Number(match[1]);
-  return yr >= 1800 && yr <= 2100 ? yr : null;
-}
-
-function getPassedDateRaw(member) {
-  if (!member) return "";
-  return String(
-    member.PassedDate ??
-    member.DeathDate ??
-    member.DateOfDeath ??
-    member.Passed ??
-    ""
-  ).trim();
-}
-
-function getPassedYear(member) {
-  const raw = getPassedDateRaw(member);
-  if (!raw) return null;
-  if (/^\d{4}$/.test(raw)) {
-    const yr = Number(raw);
-    return yr >= 1800 && yr <= 2100 ? yr : null;
-  }
-  return getBirthYear(raw);
-}
-
-function formatPassedDate(member) {
-  const raw = getPassedDateRaw(member);
-  if (!raw) return "";
-  if (/^\d{4}$/.test(raw)) return raw;
-  const formatted = formatBirthDate(raw);
-  const md = formatMonthDay(formatted);
-  const yr = getBirthYear(formatted);
-  if (md && yr) return `${md}, ${yr}`;
-  return md || formatted || raw;
-}
-
-function formatLifespanBadge(member) {
-  const birthYr = getBirthYear(member.BirthDate);
-  const passedYr = getPassedYear(member);
-  if (birthYr && passedYr) return `${birthYr}–${passedYr}`;
-  if (passedYr) return `Passed ${passedYr}`;
-  const passedFormatted = formatPassedDate(member);
-  return passedFormatted || "In Loving Memory";
-}
-
-function isDeceased(member) {
-  if (!member) return false;
-  const flag = String(
-    member.IsDeceased ??
-    member.Deceased ??
-    member.Status ??
-    ""
-  ).trim().toLowerCase();
-  return (
-    flag === "true" ||
-    flag === "yes" ||
-    flag === "1" ||
-    flag === "deceased" ||
-    flag === "passed" ||
-    Boolean(getPassedDateRaw(member))
-  );
-}
-
-function hasValidName(member) {
-  if (!member) return false;
-  return Boolean(String(member.FullName || "").trim() || String(member.Nickname || "").trim());
-}
-
-function escapeHtml(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-window.addEventListener("DOMContentLoaded", async () => {
-  applyTheme(getPreferredTheme());
-  activeTreeFilter = "all";
-  try {
-    sessionStorage.setItem(FILTER_STORAGE_KEY, "all");
-  } catch (e) {}
-
-  const titleEl = document.getElementById("header-title");
-  if (titleEl) titleEl.textContent = CONFIG.FAMILY_NAME;
-  syncMobileSearchActions();
-  initTreeDragToPan();
-  window.addEventListener("resize", syncMobileSearchActions);
-
-  await fetchMembers();
-
-  const params = new URLSearchParams(window.location.search);
-  if (params.get("action") === "join") {
-    openJoinForm();
-  }
-});
-
-async function fetchMembers() {
-  try {
-    const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getTreeData`, { cache: "no-store" });
-    const data = await res.json();
-    const seenIds = new Set();
-
-    allWallNotes = Array.isArray(data.wallNotes) ? data.wallNotes : [];
-    allMembers = (data.members || [])
-      .filter(hasValidName)
-      .filter(m => {
-        const id = String(m.MemberID || "").trim();
-        if (!id || seenIds.has(id)) return false;
-        seenIds.add(id);
-        return true;
-      })
-      .map(m => ({
-        ...m,
-        MemberID: String(m.MemberID).trim(),
-        FullName: String(m.FullName || m.Nickname || "").trim(),
-        Nickname: String(m.Nickname || "").trim(),
-        BirthDate: formatBirthDate(m.BirthDate),
-        PassedDate: getPassedDateRaw(m),
-        MemorialNote: String(m.MemorialNote || m.Tribute || "").trim(),
-        LifeBio: String(m.LifeBio || m.Bio || m.Memories || "").trim(),
-        PhotoCaption: String(m.PhotoCaption || m.Caption || "").trim()
-      }));
-
-    if (!hasInitializedDefaultExpansion && allMembers.length > 0) {
-      initDefaultBranchExpansion();
-      hasInitializedDefaultExpansion = true;
-    }
-
-    if (viewerId && !allMembers.some(m => m.MemberID === viewerId)) {
-      viewerId = "";
-      viewerPin = "";
-      localStorage.removeItem("family_tree_me_id");
-      sessionStorage.removeItem("family_tree_me_pin");
-    }
-
-    renderTree();
-    renderViewerStatus();
-    updateHeritageFooter();
-    populateLineageOptions();
-    populateFormHelpers();
-    generateDidYouKnow();
-
-    setTimeout(() => centerOnPrimitivoAndMonica(false, "auto"), 60);
-  } catch (err) {
-    console.error(err);
-    alert("Could not load family tree. Check your Apps Script deployment.");
-  } finally {
-    const loader = document.getElementById("loader");
-    if (loader) loader.style.display = "none";
-  }
-}
-
-// ==========================================
-// 3. TREE RENDERING ENGINE
-// ==========================================
-function parseBirthDateValue(dateStr) {
-  const clean = formatBirthDate(dateStr);
-  if (!clean) return Number.POSITIVE_INFINITY;
-  const parsed = Date.parse(clean);
-  return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
-}
-
-function compareBirthDates(a, b) {
-  const timeA = parseBirthDateValue(a.BirthDate);
-  const timeB = parseBirthDateValue(b.BirthDate);
-  if (timeA !== timeB) return timeA - timeB;
-  return (formatBirthDate(a.BirthDate) || "9999").localeCompare(formatBirthDate(b.BirthDate) || "9999");
-}
-
-function getBranchToneIndex(branchKey, fallbackIndex = 0) {
-  const key = String(branchKey || "").trim();
-  if (!key) return (fallbackIndex % BRANCH_TONE_COUNT) + 1;
-
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 100000;
-  }
-  return (hash % BRANCH_TONE_COUNT) + 1;
-}
-
-function getDirectChildrenOf(parentPerson) {
-  if (!parentPerson) return [];
-  const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === parentPerson.MemberID);
-  const parentGroupIds = new Set([
-    parentPerson.MemberID,
-    ...spouses.map(s => s.MemberID).filter(Boolean)
-  ]);
-
-  const seenChildIds = new Set();
-  return allMembers
-    .filter(m => {
-      if (m.Role !== "Descendant") return false;
-      if (!parentGroupIds.has(m.RelatedToID)) return false;
-      if (!m.MemberID || seenChildIds.has(m.MemberID)) return false;
-      seenChildIds.add(m.MemberID);
-      return true;
-    })
-    .sort(compareBirthDates);
-}
-
-function initDefaultBranchExpansion() {
-  expandedBranchIds.clear();
-  const roots = allMembers.filter(m => m.Role === "Root" || !m.RelatedToID);
-  roots.forEach(root => {
-    expandedBranchIds.add(root.MemberID);
-    const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === root.MemberID);
-    spouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
-  });
-}
-
-function isBranchExpanded(person, spouses = []) {
-  if (expandedBranchIds.has(person.MemberID)) return true;
-  return spouses.some(sp => expandedBranchIds.has(sp.MemberID));
-}
-
-function toggleBranchExpansion(memberId, event) {
-  if (event) event.stopPropagation();
-  const person = allMembers.find(m => m.MemberID === memberId);
-  if (!person) return;
-
-  const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === person.MemberID);
-  const groupIds = [person.MemberID, ...spouses.map(s => s.MemberID)];
-  const currentlyExpanded = isBranchExpanded(person, spouses);
-
-  if (currentlyExpanded) {
-    groupIds.forEach(id => expandedBranchIds.delete(id));
-    if (recentlyExpandedBranchId === memberId) recentlyExpandedBranchId = "";
-  } else {
-    groupIds.forEach(id => expandedBranchIds.add(id));
-    recentlyExpandedBranchId = memberId;
-  }
-
-  renderTree();
-  setTimeout(() => {
-    const node = document.getElementById(`node-${memberId}`);
-    if (node) {
-      node.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  }, 40);
-}
-
-function expandAncestorsForMember(memberId) {
-  let current = allMembers.find(m => m.MemberID === memberId);
-  const visited = new Set();
-
-  while (current && !visited.has(current.MemberID)) {
-    visited.add(current.MemberID);
-    if (!current.RelatedToID) break;
-
-    const parent = allMembers.find(m => m.MemberID === current.RelatedToID);
-    if (!parent) break;
-
-    expandedBranchIds.add(parent.MemberID);
-    const parentSpouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === parent.MemberID);
-    parentSpouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
-
-    current = parent;
-  }
-}
-
-function renderTree() {
-  const container = document.getElementById("tree-root");
-  if (!container) return;
-
-  if (!allMembers.length) {
-    container.innerHTML = "<p style='padding:40px; color:var(--muted);'>No members yet. Tap '+ Join Tree' to start!</p>";
-    return;
-  }
-
-  const roots = allMembers.filter(m => m.Role === "Root" || !m.RelatedToID);
-  const branchesHtml = roots
-    .map((root, idx) => buildBranchHTML(root, null, null, idx))
-    .filter(Boolean)
-    .join("");
-
-  if (!branchesHtml) {
-    container.innerHTML = "<p style='padding:40px; color:var(--muted);'>No entries found.</p>";
-    return;
-  }
-
-  container.innerHTML = `<ul>${branchesHtml}</ul>`;
-  recentlyExpandedBranchId = "";
-}
-
-function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex = 0) {
-  const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === person.MemberID);
-  const children = getDirectChildrenOf(person);
-
-  const personTone =
-    person.Role === "Descendant"
-      ? (activeTone || getBranchToneIndex(person.MemberID, siblingIndex))
-      : activeTone;
-
-  const isExpanded = isBranchExpanded(person, spouses);
-
-  const childBranches = isExpanded
-    ? children
-        .map((child, idx) => {
-          const orderMeta = children.length > 1 ? { index: idx, total: children.length } : null;
-          const childTone = activeTone || getBranchToneIndex(child.MemberID, idx);
-          return buildBranchHTML(child, orderMeta, childTone, idx);
-        })
-        .filter(Boolean)
-    : [];
-
-  const safeId = String(person.MemberID).replace(/'/g, "\\'");
-  const toggleButtonHtml = children.length > 0
-    ? `
-      <button
-        type="button"
-        class="branch-toggle-btn ${isExpanded ? "is-open" : "is-collapsed"}"
-        title="${isExpanded ? "Collapse descendants" : "Pop down descendants"}"
-        onclick="toggleBranchExpansion('${safeId}', event)"
-      >
-        ${isExpanded ? `▴ Hide (${children.length})` : `▾ ${children.length} ${children.length === 1 ? "child" : "children"}`}
-      </button>
-    `
-    : "";
-
-  let nodeHTML = `<div class="couple-group ${children.length > 0 ? "has-children" : ""} ${isExpanded && childBranches.length > 0 ? "is-branch-expanded" : "is-branch-collapsed"}">`;
-  nodeHTML += buildCardHTML(person, birthOrderInfo, personTone);
-  spouses.forEach(sp => {
-    nodeHTML += `<div class="couple-link"></div>` + buildCardHTML(sp, null, personTone);
-  });
-  nodeHTML += `${toggleButtonHtml}</div>`;
-
-  const popClass = recentlyExpandedBranchId === person.MemberID ? "pop-down-enter" : "";
-  const childrenHTML = childBranches.length > 0 ? `<ul class="${popClass}">${childBranches.join("")}</ul>` : "";
-  return `<li>${nodeHTML}${childrenHTML}</li>`;
-}
-
-function getInitials(name) {
-  return (name || "?")
-    .trim()
-    .split(/\s+/)
-    .map(part => part[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
-
-function getBirthOrderBadge(orderInfo) {
-  if (!orderInfo || orderInfo.total < 2) return "";
-  if (orderInfo.index === 0) {
-    return `<span class="order-badge special">Panganay</span>`;
-  }
-  if (orderInfo.index === orderInfo.total - 1) {
-    return `<span class="order-badge special">Bunso</span>`;
-  }
-  return `<span class="order-badge">#${orderInfo.index + 1}</span>`;
-}
-
-function buildCardHTML(m, birthOrderInfo, branchTone = null) {
-  const initials = getInitials(m.FullName);
-  const avatar = m.PhotoURL
-    ? `<img src="${escapeHtml(m.PhotoURL)}" class="avatar" alt="${escapeHtml(m.FullName)}" />`
-    : `<div class="avatar">${escapeHtml(initials)}</div>`;
-  const deceased = isDeceased(m);
-  const isMe = !deceased && m.MemberID === viewerId;
-  const orderBadge = getBirthOrderBadge(birthOrderInfo);
-  const safeId = String(m.MemberID).replace(/'/g, "\\'");
-  const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
-  const deceasedAttr = deceased ? `data-deceased="true"` : "";
-  const passedLabel = deceased ? formatLifespanBadge(m) : "";
-
-  const unreadCount = getUnreadNotesForMember(m.MemberID).length;
-  const unreadBadgeHtml = unreadCount > 0
-    ? `<span class="unread-note-badge ${isMe ? 'has-me-offset' : ''}" title="${unreadCount} unread note${unreadCount === 1 ? '' : 's'}">💬 ${unreadCount}</span>`
-    : "";
-
-  return `
-    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
-      ${orderBadge}
-      ${isMe ? '<span class="me-badge">You</span>' : ''}
-      ${unreadBadgeHtml}
-      ${avatar}
-      <div class="card-name">${escapeHtml(m.FullName)}</div>
-      ${m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : ''}
-      ${deceased ? `<div class="memorial-chip">🕊️ ${escapeHtml(passedLabel)}</div>` : ''}
-    </div>
-  `;
-}
-
-// ==========================================
-// 4. WELCOME BANNER & DISABLED "DID YOU KNOW?"
-// ==========================================
-function showWelcomeBanner(member) {
-  const displayName = member.Nickname || member.FullName || "relative";
-  let banner = document.getElementById("welcome-banner");
-
-  if (!banner) {
-    const searchWrap = document.querySelector(".search-wrap");
-    banner = document.createElement("div");
-    banner.id = "welcome-banner";
-    banner.style.cssText = [
-      "display:flex",
-      "align-items:center",
-      "justify-content:space-between",
-      "gap:10px",
-      "padding:10px 14px",
-      "margin:8px auto 0",
-      "max-width:920px",
-      "background:var(--primary-light, #e5efe9)",
-      "color:var(--ink, #1d2d24)",
-      "border:1px solid var(--primary, #2d5a43)",
-      "border-radius:10px",
-      "font-size:0.86rem",
-      "z-index:16"
-    ].join(";");
-
-    if (searchWrap && searchWrap.parentNode) {
-      searchWrap.parentNode.insertBefore(banner, searchWrap);
-    } else {
-      document.body.prepend(banner);
-    }
-  }
-
-  banner.innerHTML = `
-    <div>
-      <strong>Welcome to PRIMOBER, ${escapeHtml(displayName)}!</strong>
-      Browse the tree to explore your family and clan members—tap any card to view profiles, hobbies, sports, and connections.
-    </div>
-    <button type="button" onclick="dismissWelcomeBanner()" style="background:transparent;border:none;font-size:1.15rem;cursor:pointer;color:inherit;padding:2px 6px;" aria-label="Dismiss welcome message">×</button>
-  `;
-  banner.style.display = "flex";
-}
-
-function dismissWelcomeBanner() {
-  const banner = document.getElementById("welcome-banner");
-  if (banner) banner.style.display = "none";
-}
-
-function isImmediateFamily(personA, personB) {
-  if (!personA || !personB || personA.MemberID === personB.MemberID) return true;
-
-  if (
-    (personA.Role === "Spouse" && personA.RelatedToID === personB.MemberID) ||
-    (personB.Role === "Spouse" && personB.RelatedToID === personA.MemberID) ||
-    (personA.Role === "Spouse" && personB.Role === "Spouse" && personA.RelatedToID && personA.RelatedToID === personB.RelatedToID)
-  ) {
-    return true;
-  }
-
-  const label = getRelationshipLabel(personA, personB);
-  return ["Mom", "Dad", "Daughter", "Son", "Sister", "Brother"].includes(label);
-}
-
-function generateDidYouKnow() {
-  const banner = document.getElementById("dyk-banner");
-  if (banner) banner.style.display = "none";
-}
-
-function getRelationshipLabel(me, other) {
-  if (!me || !other || me.MemberID === other.MemberID) return "relative";
-
-  const getDirectParentId = (id) => {
-    const m = allMembers.find(x => x.MemberID === id);
-    if (!m) return null;
-    if (m.Role === "Descendant") return m.RelatedToID || null;
-    if (m.Role === "Spouse") {
-      const partner = allMembers.find(x => x.MemberID === m.RelatedToID);
-      return partner && partner.Role === "Descendant" ? (partner.RelatedToID || null) : null;
-    }
-    return null;
-  };
-
-  const isSpouseOf = (candidate, anchorId) => {
-    if (!candidate || !anchorId) return false;
-    if (candidate.Role === "Spouse" && candidate.RelatedToID === anchorId) return true;
-    const anchor = allMembers.find(x => x.MemberID === anchorId);
-    return Boolean(anchor && anchor.Role === "Spouse" && anchor.RelatedToID === candidate.MemberID);
-  };
-
-  const myParent = getDirectParentId(me.MemberID);
-  const otherParent = getDirectParentId(other.MemberID);
-  const myGrandparent = myParent ? getDirectParentId(myParent) : null;
-  const otherGrandparent = otherParent ? getDirectParentId(otherParent) : null;
-
-  if (myParent && (myParent === other.MemberID || isSpouseOf(other, myParent))) {
-    return other.Gender === "Female" ? "Mom" : "Dad";
-  }
-
-  if (otherParent && (otherParent === me.MemberID || isSpouseOf(me, otherParent))) {
-    return other.Gender === "Female" ? "Daughter" : "Son";
-  }
-
-  if (myParent && myParent === otherParent) {
-    return other.Gender === "Female" ? "Sister" : "Brother";
-  }
-
-  if (myGrandparent && (myGrandparent === other.MemberID || isSpouseOf(other, myGrandparent))) {
-    return other.Gender === "Female" ? "Lola" : "Lolo";
-  }
-
-  const getDirectChildrenIds = (parentId) => {
-    const parent = allMembers.find(x => x.MemberID === parentId);
-    if (!parent) return [];
-    const spouses = allMembers.filter(s =>
-      (s.Role === "Spouse" && s.RelatedToID === parentId) ||
-      (parent.Role === "Spouse" && parent.RelatedToID === s.MemberID)
-    );
-    const parentGroupIds = new Set([
-      parentId,
-      parent.RelatedToID || null,
-      ...spouses.map(s => s.MemberID)
-    ].filter(Boolean));
-    return allMembers
-      .filter(c => c.Role === "Descendant" && parentGroupIds.has(c.RelatedToID))
-      .map(c => c.MemberID);
-  };
-  const myChildrenIds = getDirectChildrenIds(me.MemberID);
-  if (myChildrenIds.length > 0) {
-    const otherParentId = getDirectParentId(other.MemberID);
-    const otherDirectRel = other.Role === "Descendant" ? other.RelatedToID : null;
-    if (
-      (otherParentId && myChildrenIds.includes(otherParentId)) ||
-      (otherDirectRel && myChildrenIds.includes(otherDirectRel))
-    ) {
-      return other.Gender === "Female" ? "Granddaughter" : "Grandson";
-    }
-  }
-
-  if (myGrandparent && otherParent && myGrandparent === otherParent) {
-    return other.Gender === "Female" ? "Tita / Aunt" : "Tito / Uncle";
-  }
-  if (myGrandparent && other.Role === "Spouse" && other.RelatedToID) {
-    const partnerParent = getDirectParentId(other.RelatedToID);
-    if (myGrandparent === partnerParent) {
-      return other.Gender === "Female" ? "Tita / Aunt" : "Tito / Uncle";
-    }
-  }
-
-  if (myGrandparent && myGrandparent === otherGrandparent) return "Cousin";
-  return "relative";
-}
-
-function getFamilyRoleSummary(member) {
-  if (!member) return "";
-  if (member.Role === "Root" || !member.RelatedToID) {
-    return member.Gender === "Female" ? "Family Root Matriarch" : "Family Root Patriarch";
-  }
-  if (member.Role === "Spouse") {
-    const partner = allMembers.find(m => m.MemberID === member.RelatedToID);
-    const partnerName = partner ? (partner.Nickname || partner.FullName) : "a family member";
-    return `Spouse / Partner of ${partnerName}`;
-  }
-  const parents = getParentsOf(member);
-  if (parents.length > 0) {
-    const parentNames = parents.map(p => p.Nickname || p.FullName).join(" & ");
-    return `Child of ${parentNames}`;
-  }
-  return "Bernaldez Descendant";
-}
-
-// ==========================================
-// 5. PROFILE DRAWER, LOOKUP+PIN LOGIN & DELETE
-// ==========================================
-function clearAdminSession() {
-  isAdmin = false;
-  adminToken = "";
-  sessionStorage.removeItem("family_tree_is_admin");
-  sessionStorage.removeItem("family_tree_admin_token");
-}
-
-const WALL_SEEN_STORAGE_KEY = "family_tree_wall_seen_v1";
-
-function getWallSeenMap() {
-  try {
-    const raw = localStorage.getItem(WALL_SEEN_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch (e) {
+    const raw = localStorage.getItem(WALL_LAST_SEEN_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (_) {
     return {};
   }
 }
 
-function saveWallSeenMap(map) {
+function saveWallLastSeenMap() {
   try {
-    localStorage.setItem(WALL_SEEN_STORAGE_KEY, JSON.stringify(map));
-  } catch (e) {}
+    localStorage.setItem(WALL_LAST_SEEN_KEY, JSON.stringify(wallLastSeenMap));
+  } catch (_) {}
 }
 
-function getLatestNoteTimestamp(memberId) {
-  const notes = getNotesForMember(memberId);
-  if (!notes.length) return 0;
-  let maxTs = 0;
-  notes.forEach(n => {
-    const ts = Date.parse(n.CreatedAt || "");
-    if (!Number.isNaN(ts) && ts > maxTs) maxTs = ts;
+function normalizeNoteTimestamp(val) {
+  if (!val) return 0;
+  const num = Number(val);
+  if (!Number.isNaN(num) && num > 0) return num;
+  const parsed = Date.parse(String(val));
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function markMemberNotesAsSeen(memberId, notes = []) {
+  if (!memberId) return;
+  const latest = notes.reduce(
+    (maxTs, n) => Math.max(maxTs, normalizeNoteTimestamp(n.CreatedAt || n.Timestamp || n.Date)),
+    Date.now()
+  );
+  wallLastSeenMap[memberId] = Math.max(wallLastSeenMap[memberId] || 0, latest);
+  saveWallLastSeenMap();
+}
+
+function getUnreadNotesCount(memberId, notes = null) {
+  if (!memberId) return 0;
+  const list = Array.isArray(notes)
+    ? notes
+    : (notesCacheByMember[memberId] || allNotesCache.filter(n => (n.TargetMemberID || n.MemberID) === memberId));
+  if (!list || !list.length) return 0;
+
+  const lastSeen = wallLastSeenMap[memberId] || 0;
+  if (!lastSeen) return list.length;
+
+  return list.filter(n => normalizeNoteTimestamp(n.CreatedAt || n.Timestamp || n.Date) > lastSeen).length;
+}
+
+function getTotalUnreadNotesCount() {
+  const seenIds = new Set(allMembers.map(m => m.MemberID));
+  let total = 0;
+  seenIds.forEach(id => {
+    total += getUnreadNotesCount(id);
   });
-  return maxTs || Date.now();
+  return total;
 }
 
-function getUnreadNotesForMember(memberId) {
-  const notes = getNotesForMember(memberId);
-  if (!notes.length) return [];
-  const seenMap = getWallSeenMap();
-  const lastSeen = Number(seenMap[memberId] || 0);
-  return notes.filter(n => {
-    if (viewerId && n.AuthorMemberID === viewerId) return false;
-    const ts = Date.parse(n.CreatedAt || "");
-    if (Number.isNaN(ts)) return lastSeen === 0;
-    return ts > lastSeen;
+function updateUnreadBadgesUI() {
+  const totalUnread = getTotalUnreadNotesCount();
+
+  document.querySelectorAll(".member-card[data-member-id]").forEach(card => {
+    const mid = card.getAttribute("data-member-id");
+    const count = getUnreadNotesCount(mid);
+    let badge = card.querySelector(".unread-note-badge");
+    const hasMeBadge = Boolean(card.querySelector(".me-badge"));
+
+    if (count > 0) {
+      card.classList.add("has-unread-notes");
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "unread-note-badge";
+        card.appendChild(badge);
+      }
+      badge.classList.toggle("has-me-offset", hasMeBadge);
+      badge.textContent = `💬 ${count} new`;
+      badge.title = `${count} unread note${count > 1 ? "s" : ""}`;
+    } else {
+      card.classList.remove("has-unread-notes");
+      if (badge) badge.remove();
+    }
   });
+
+  const bar = document.getElementById("viewer-session-bar");
+  if (bar) {
+    let pill = bar.querySelector("#topbar-unread-pill");
+    if (totalUnread > 0) {
+      if (!pill) {
+        pill = document.createElement("button");
+        pill.id = "topbar-unread-pill";
+        pill.type = "button";
+        pill.className = "topbar-unread-pill";
+        pill.onclick = () => openLatestUnreadNoteProfile();
+        bar.appendChild(pill);
+      }
+      pill.textContent = `💬 ${totalUnread} new`;
+      pill.title = "Click to jump to a profile with unread notes";
+    } else if (pill) {
+      pill.remove();
+    }
+  }
 }
 
-function markMemberNotesAsRead(memberId) {
-  const notes = getNotesForMember(memberId);
-  if (!notes.length) return;
-  const seenMap = getWallSeenMap();
-  const latestTs = getLatestNoteTimestamp(memberId);
-  seenMap[memberId] = Math.max(Number(seenMap[memberId] || 0), latestTs, Date.now());
-  saveWallSeenMap(seenMap);
+function openLatestUnreadNoteProfile() {
+  for (const m of allMembers) {
+    if (getUnreadNotesCount(m.MemberID) > 0) {
+      openProfileDrawer(m.MemberID);
+      return;
+    }
+  }
 }
 
-function renderViewerStatus() {
-  const me = allMembers.find(m => m.MemberID === viewerId);
-  const actionsWrap = document.querySelector(".header-actions");
-  if (!actionsWrap) return;
+document.addEventListener("DOMContentLoaded", () => {
+  applyTheme(loadSavedTheme());
+  restoreSessionState();
+  setupPanAndZoom();
+  setupSearch();
+  setupAddMemberForm();
+  loadAllNotesBackground();
+  loadFamilyTree();
+});
+
+async function loadAllNotesBackground() {
+  try {
+    const res = await fetch(`${API_URL}?action=getAllNotes`, { cache: "no-store" });
+    const data = await res.json();
+    if (data && data.ok && Array.isArray(data.notes)) {
+      allNotesCache = data.notes;
+      const grouped = {};
+      data.notes.forEach(n => {
+        const tid = n.TargetMemberID || n.MemberID;
+        if (!tid) return;
+        if (!grouped[tid]) grouped[tid] = [];
+        grouped[tid].push(n);
+      });
+      notesCacheByMember = { ...grouped, ...notesCacheByMember };
+      updateUnreadBadgesUI();
+    }
+  } catch (_) {}
+}
+
+function restoreSessionState() {
+  try {
+    viewerId = localStorage.getItem(VIEWER_STORAGE_KEY) || "";
+    viewerPin = localStorage.getItem(VIEWER_PIN_KEY) || "";
+    const savedMode = localStorage.getItem(VIEWER_MODE_KEY) || "";
+    const savedAdmin = localStorage.getItem(ADMIN_AUTH_KEY) === "true";
+
+    if (savedAdmin) {
+      isAdminMode = true;
+    } else if (savedMode === "guest") {
+      isAdminMode = false;
+      viewerId = "";
+      viewerPin = "";
+    }
+  } catch (_) {}
+  renderViewerSessionBar();
+}
+
+function persistSessionState() {
+  try {
+    if (viewerId) localStorage.setItem(VIEWER_STORAGE_KEY, viewerId);
+    else localStorage.removeItem(VIEWER_STORAGE_KEY);
+
+    if (viewerPin) localStorage.setItem(VIEWER_PIN_KEY, viewerPin);
+    else localStorage.removeItem(VIEWER_PIN_KEY);
+
+    if (isAdminMode) {
+      localStorage.setItem(ADMIN_AUTH_KEY, "true");
+      localStorage.setItem(VIEWER_MODE_KEY, "admin");
+    } else {
+      localStorage.removeItem(ADMIN_AUTH_KEY);
+      localStorage.setItem(VIEWER_MODE_KEY, viewerId ? "member" : "guest");
+    }
+  } catch (_) {}
+}
+
+async function promptAdminPin() {
+  const enteredPin = window.prompt("Enter Admin PIN:");
+  if (enteredPin === null) return false;
+  const cleanPin = String(enteredPin).trim();
+  if (!cleanPin) {
+    alert("Admin PIN cannot be empty.");
+    return false;
+  }
+
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({ action: "verifyAdminPin", pin: cleanPin })
+    });
+    const data = await res.json();
+    if (data && data.ok) {
+      return true;
+    }
+    alert(data && data.error ? data.error : "Invalid Admin PIN.");
+    return false;
+  } catch (err) {
+    alert("Could not verify Admin PIN: " + err.message);
+    return false;
+  }
+}
+
+async function enterAdminMode() {
+  if (isAdminMode) return true;
+  const ok = await promptAdminPin();
+  if (!ok) return false;
+  isAdminMode = true;
+  persistSessionState();
+  renderViewerSessionBar();
+  renderTree();
+  return true;
+}
+
+function logoutSession() {
+  isAdminMode = false;
+  viewerId = "";
+  viewerPin = "";
+  try {
+    localStorage.removeItem(VIEWER_STORAGE_KEY);
+    localStorage.removeItem(VIEWER_PIN_KEY);
+    localStorage.removeItem(ADMIN_AUTH_KEY);
+    localStorage.setItem(VIEWER_MODE_KEY, "guest");
+  } catch (_) {}
+
+  renderViewerSessionBar();
+  renderTree();
+
+  const drawer = document.getElementById("drawer-overlay");
+  if (drawer && drawer.style.display !== "none") {
+    const currentId = drawer.getAttribute("data-member-id");
+    if (currentId) openProfileDrawer(currentId);
+  }
+}
+
+function renderViewerSessionBar() {
+  const actionsEl = document.querySelector(".header-actions");
+  if (!actionsEl) return;
 
   let bar = document.getElementById("viewer-session-bar");
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "viewer-session-bar";
-    bar.style.cssText = [
-      "display:inline-flex",
-      "align-items:center",
-      "gap:5px",
-      "padding:4px 8px",
-      "border-radius:999px",
-      "background:var(--primary-light, #e5efe9)",
-      "color:var(--primary, #2d5a43)",
-      "font-size:0.76rem",
-      "white-space:nowrap"
-    ].join(";");
-    actionsWrap.prepend(bar);
+    bar.style.cssText =
+      "display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface-subtle);border:1px solid var(--border);font-size:0.78rem;";
+    actionsEl.prepend(bar);
   }
 
-  if (isAdmin && adminToken) {
-    bar.style.background = "var(--accent-bg, #f6efe0)";
-    bar.style.color = "var(--accent-ink, #765521)";
+  const me = allMembers.find(m => m.MemberID === viewerId);
+
+  if (isAdminMode) {
     bar.innerHTML = `
-      <span>🛡️ <strong>Admin</strong></span>
-      <button type="button" onclick="logoutViewer()" style="background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:2px 7px;font-size:0.72rem;font-weight:600;">Logout</button>
+      <span style="color:var(--primary);font-weight:700;">🛡️ Admin</span>
+      <button type="button" onclick="logoutSession()" style="border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:0.75rem;text-decoration:underline;">Logout</button>
     `;
   } else if (me) {
-    bar.style.background = "var(--primary-light, #e5efe9)";
-    bar.style.color = "var(--primary, #2d5a43)";
-    const label = me.Nickname || me.FullName;
-    const myUnreadCount = getUnreadNotesForMember(me.MemberID).length;
-    const safeMeId = String(me.MemberID).replace(/'/g, "\\'");
-    const unreadPillHtml = myUnreadCount > 0
-      ? `<button type="button" class="topbar-unread-pill" title="You have ${myUnreadCount} unread note${myUnreadCount === 1 ? "" : "s"}" onclick="focusMember('${safeMeId}', true)">💬 ${myUnreadCount}</button>`
-      : "";
     bar.innerHTML = `
-      <span style="cursor:pointer;" title="View your profile & wall" onclick="focusMember('${safeMeId}', true)"><strong>${escapeHtml(label)}</strong></span>
-      ${unreadPillHtml}
-      <button type="button" onclick="logoutViewer()" style="background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:999px;padding:2px 7px;font-size:0.72rem;font-weight:600;">Logout</button>
+      <span>Viewing as <strong>${escapeHtml(me.Nickname || me.FullName)}</strong></span>
+      <button type="button" onclick="openViewerSelectModal()" style="border:none;background:transparent;color:var(--primary);cursor:pointer;font-size:0.75rem;text-decoration:underline;">Switch</button>
+      <button type="button" onclick="logoutSession()" style="border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:0.75rem;text-decoration:underline;">Logout</button>
     `;
   } else {
-    bar.style.background = "var(--primary-light, #e5efe9)";
-    bar.style.color = "var(--primary, #2d5a43)";
     bar.innerHTML = `
-      <button type="button" onclick="openLoginModal()" style="background:var(--surface);color:var(--primary);border:1px solid var(--border);border-radius:999px;padding:2px 8px;font-size:0.74rem;font-weight:600;">👤 Login</button>
+      <span style="color:var(--muted);">Guest</span>
+      <button type="button" onclick="openViewerSelectModal()" style="border:none;background:transparent;color:var(--primary);cursor:pointer;font-weight:600;font-size:0.75rem;text-decoration:underline;">Set "This is me"</button>
+      <button type="button" onclick="enterAdminMode()" style="border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:0.75rem;text-decoration:underline;">Admin</button>
     `;
   }
+
+  updateUnreadBadgesUI();
 }
 
-function getMemberPin(member) {
-  if (!member) return "";
-  return String(member.Pin ?? member.PIN ?? member.ProfilePIN ?? "").trim();
-}
-
-function findMatchingMembers(query) {
-  const q = (query || "").trim().toLowerCase();
-  if (!q) return [];
-  return allMembers.filter(m => {
-    if (isDeceased(m)) return false;
-    const nick = (m.Nickname || "").trim().toLowerCase();
-    const full = (m.FullName || "").trim().toLowerCase();
-    const email = (m.Email || "").trim().toLowerCase();
-    return nick === q || full === q || email === q || nick.includes(q) || full.includes(q);
-  });
-}
-
-function switchLoginTab(tab) {
-  loginModalTab = tab === "admin" ? "admin" : "member";
-  const memberTabBtn = document.getElementById("tab-login-member");
-  const adminTabBtn = document.getElementById("tab-login-admin");
-  const memberPanel = document.getElementById("login-panel-member");
-  const adminPanel = document.getElementById("login-panel-admin");
-  const heading = document.getElementById("login-modal-heading");
-  const sub = document.getElementById("login-modal-sub");
-
-  if (memberTabBtn) memberTabBtn.classList.toggle("active", loginModalTab === "member");
-  if (adminTabBtn) adminTabBtn.classList.toggle("active", loginModalTab === "admin");
-  if (memberPanel) memberPanel.style.display = loginModalTab === "member" ? "block" : "none";
-  if (adminPanel) adminPanel.style.display = loginModalTab === "admin" ? "block" : "none";
-
-  if (heading) {
-    heading.textContent = loginModalTab === "admin" ? "Admin Access" : "Find Your Profile";
-  }
-  if (sub) {
-    sub.textContent = loginModalTab === "admin"
-      ? "Enter the alphanumeric admin password to edit or manage all entries on the family tree."
-      : "Enter your nickname, full name, or email. PIN is only needed if your profile has one.";
-  }
-
-  setTimeout(() => {
-    const focusTarget = document.getElementById(loginModalTab === "admin" ? "AdminPasswordInput" : "LoginLookup");
-    if (focusTarget) focusTarget.focus();
-  }, 30);
-}
-
-function openLoginModal(prefillMember = null, defaultTab = "member") {
-  const usablePrefill = prefillMember && !isDeceased(prefillMember) ? prefillMember : null;
-  selectedLoginMemberId = usablePrefill ? usablePrefill.MemberID : "";
-  loginModalTab = usablePrefill ? "member" : (defaultTab === "admin" ? "admin" : "member");
-  const prefillValue = usablePrefill ? (usablePrefill.Nickname || usablePrefill.FullName || "") : "";
-  const savedPin = usablePrefill ? getMemberPin(usablePrefill) : "";
-  const pinRequired = usablePrefill ? Boolean(usablePrefill.HasPIN || savedPin) : false;
-
-  document.getElementById("profile-drawer-content").innerHTML = `
-    <button type="button" class="close-drawer" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
-
-    <div class="role-toggle" style="margin-top:4px;margin-bottom:14px;">
-      <button type="button" id="tab-login-member" class="role-btn ${loginModalTab === "member" ? "active" : ""}" onclick="switchLoginTab('member')">👤 Relative Profile</button>
-      <button type="button" id="tab-login-admin" class="role-btn ${loginModalTab === "admin" ? "active" : ""}" onclick="switchLoginTab('admin')">🛡️ Admin Access</button>
-    </div>
-
-    <h2 id="login-modal-heading" style="margin:0 0 4px;">${loginModalTab === "admin" ? "Admin Access" : "Find Your Profile"}</h2>
-    <p id="login-modal-sub" class="modal-sub" style="margin-bottom:14px;">
-      ${loginModalTab === "admin"
-        ? "Enter the alphanumeric admin password to edit or manage all entries on the family tree."
-        : "Enter your nickname, full name, or email. PIN is only needed if your profile has one."}
-    </p>
-
-    <div id="login-panel-member" style="display:${loginModalTab === "member" ? "block" : "none"};">
-      <form id="login-form" onsubmit="submitLogin(event)">
-        <div class="form-group" style="position:relative;">
-          <label for="LoginLookup">Nickname, Full Name, or Email *</label>
-          <input
-            type="text"
-            id="LoginLookup"
-            value="${prefillValue.replace(/"/g, "&quot;")}"
-            placeholder="e.g., Berns, Lolo, or name@email.com"
-            required
-            autocomplete="off"
-            oninput="onLoginLookupInput(this.value)"
-          />
-          <div id="login-match-box" style="display:none;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:4px;max-height:160px;overflow-y:auto;"></div>
-        </div>
-
+function openViewerSelectModal() {
+  let modal = document.getElementById("viewer-select-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "viewer-select-modal";
+    modal.className = "overlay";
+    modal.style.display = "none";
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:420px;">
+        <button type="button" class="close-drawer" onclick="closeViewerSelectModal()">×</button>
+        <h2 style="margin:0 0 6px;">Who are you in the family?</h2>
+        <p class="modal-sub">Select your name and 4-digit PIN so you can post verified notes on family walls.</p>
         <div class="form-group">
-          <label id="login-pin-label" for="LoginPin">${pinRequired ? "PIN Number *" : "PIN Number (Optional)"}</label>
-          <input
-            type="password"
-            id="LoginPin"
-            inputmode="numeric"
-            pattern="[0-9]{4,8}"
-            placeholder="4–8 digit PIN"
-            ${pinRequired ? "required" : ""}
-            autocomplete="off"
-          />
+          <label for="viewer-member-select">Select Family Member</label>
+          <select id="viewer-member-select"></select>
         </div>
-
-        <div id="login-status-note" style="color:var(--muted);font-size:0.8rem;margin-bottom:8px;min-height:16px;">
-          ${usablePrefill ? (pinRequired ? "PIN required for this profile." : "No PIN set—sign in directly or add a PIN.") : ""}
-        </div>
-        <div id="login-error" style="color:#dc2626;font-size:0.82rem;margin-bottom:8px;min-height:18px;"></div>
-        <button type="submit" id="login-submit-btn" class="btn-primary full-width">Continue to Tree</button>
-      </form>
-    </div>
-
-    <div id="login-panel-admin" style="display:${loginModalTab === "admin" ? "block" : "none"};">
-      <form id="admin-login-form" onsubmit="submitAdminLogin(event)">
         <div class="form-group">
-          <label for="AdminPasswordInput">Admin Password *</label>
-          <input
-            type="password"
-            id="AdminPasswordInput"
-            placeholder="Enter alphanumeric admin password"
-            required
-            autocomplete="current-password"
-          />
+          <label for="viewer-pin-input">4-Digit Family PIN</label>
+          <input id="viewer-pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="e.g. 1234" />
         </div>
-        <div id="admin-login-error" style="color:#dc2626;font-size:0.82rem;margin-bottom:8px;min-height:18px;"></div>
-        <button type="submit" id="admin-login-submit-btn" class="btn-primary full-width">🛡️ Sign In as Admin</button>
-      </form>
-    </div>
-  `;
-  document.getElementById("profile-overlay").style.display = "flex";
-  if (!usablePrefill) {
-    setTimeout(() => {
-      const inp = document.getElementById(loginModalTab === "admin" ? "AdminPasswordInput" : "LoginLookup");
-      if (inp) inp.focus();
-    }, 30);
-  }
-}
-
-async function submitAdminLogin(e) {
-  e.preventDefault();
-  const passInput = document.getElementById("AdminPasswordInput");
-  const errorEl = document.getElementById("admin-login-error");
-  const btn = document.getElementById("admin-login-submit-btn");
-
-  const enteredPassword = (passInput?.value || "").trim();
-  if (!enteredPassword) {
-    if (errorEl) errorEl.textContent = "Please enter the admin password.";
-    return;
-  }
-
-  btn.disabled = true;
-  btn.textContent = "Verifying...";
-  if (errorEl) errorEl.textContent = "";
-
-  try {
-    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "adminLogin",
-        AdminPassword: enteredPassword
-      })
-    });
-    const result = await res.json();
-
-    if ((result.status === "success" || result.ok) && result.adminToken) {
-      isAdmin = true;
-      adminToken = String(result.adminToken);
-      sessionStorage.setItem("family_tree_is_admin", "true");
-      sessionStorage.setItem("family_tree_admin_token", adminToken);
-
-      document.getElementById("profile-overlay").style.display = "none";
-      renderViewerStatus();
-      renderTree();
-    } else {
-      if (errorEl) {
-        errorEl.textContent = result.message || result.error || "Invalid admin password.";
-      }
-    }
-  } catch (err) {
-    console.error(err);
-    if (errorEl) errorEl.textContent = "Admin sign-in failed. Please try again.";
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "🛡️ Sign In as Admin";
-  }
-}
-
-function onLoginLookupInput(val) {
-  selectedLoginMemberId = "";
-  const box = document.getElementById("login-match-box");
-  const noteEl = document.getElementById("login-status-note");
-  const pinLabel = document.getElementById("login-pin-label");
-  const pinInput = document.getElementById("LoginPin");
-
-  const q = (val || "").trim().toLowerCase();
-  if (!box || q.length < 2) {
-    if (box) box.style.display = "none";
-    if (noteEl) noteEl.textContent = "";
-    if (pinLabel) pinLabel.textContent = "PIN Number (Optional)";
-    if (pinInput) pinInput.required = false;
-    return;
-  }
-
-  const exactMatches = allMembers.filter(m => {
-    if (isDeceased(m)) return false;
-    const nick = (m.Nickname || "").trim().toLowerCase();
-    const full = (m.FullName || "").trim().toLowerCase();
-    const email = (m.Email || "").trim().toLowerCase();
-    return nick === q || full === q || email === q;
-  });
-
-  const matches = exactMatches.length ? exactMatches : findMatchingMembers(q).slice(0, 5);
-  if (!matches.length) {
-    box.style.display = "none";
-    if (noteEl) noteEl.textContent = "No matching living profile found yet—check spelling or ask a relative.";
-    return;
-  }
-
-  if (matches.length === 1 && exactMatches.length === 1) {
-    selectLoginCandidate(matches[0].MemberID, false);
-    box.style.display = "none";
-    return;
-  }
-
-  box.innerHTML = matches.map(m => {
-    const sub = [m.Nickname, m.City].filter(Boolean).join(" • ");
-    return `
-      <button
-        type="button"
-        style="display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:var(--surface);color:var(--ink);border:none;border-bottom:1px solid var(--border);padding:8px 10px;font-size:0.84rem;"
-        onclick="selectLoginCandidate('${m.MemberID}', true)"
-      >
-        <span><strong>${escapeHtml(m.FullName)}</strong>${sub ? ` <span style="color:var(--muted);">(${escapeHtml(sub)})</span>` : ""}</span>
-        <span style="color:var(--primary);font-weight:600;">Pick</span>
-      </button>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+          <button type="button" class="btn-secondary" onclick="clearViewerSelection()">Clear (Guest)</button>
+          <button type="button" class="btn-primary" onclick="saveViewerSelection()">Save</button>
+        </div>
+      </div>
     `;
-  }).join("");
-  box.style.display = "block";
-}
-
-function selectLoginCandidate(memberId, fillInput = true) {
-  const m = allMembers.find(x => x.MemberID === memberId);
-  if (!m || isDeceased(m)) return;
-  selectedLoginMemberId = m.MemberID;
-
-  const input = document.getElementById("LoginLookup");
-  const box = document.getElementById("login-match-box");
-  const noteEl = document.getElementById("login-status-note");
-  const pinLabel = document.getElementById("login-pin-label");
-  const pinInput = document.getElementById("LoginPin");
-
-  if (fillInput && input) {
-    input.value = m.Nickname || m.FullName;
-  }
-  if (box) box.style.display = "none";
-
-  const pinRequired = Boolean(m.HasPIN || getMemberPin(m));
-  if (pinLabel) {
-    pinLabel.textContent = pinRequired ? "PIN Number *" : "PIN Number (Optional)";
-  }
-  if (pinInput) {
-    pinInput.required = pinRequired;
-  }
-  if (noteEl) {
-    noteEl.textContent = pinRequired
-      ? `Profile found: ${m.FullName}. Enter your PIN to sign in.`
-      : `Profile found: ${m.FullName}. No PIN set—sign in directly or add a PIN.`;
-  }
-}
-
-async function submitLogin(e) {
-  e.preventDefault();
-  const lookupInput = document.getElementById("LoginLookup");
-  const pinInput = document.getElementById("LoginPin");
-  const errorEl = document.getElementById("login-error");
-  const btn = document.getElementById("login-submit-btn");
-
-  const query = (lookupInput.value || "").trim();
-  const enteredPin = (pinInput.value || "").trim();
-
-  if (!query) {
-    errorEl.textContent = "Please enter your nickname, full name, or email.";
-    return;
+    document.body.appendChild(modal);
   }
 
-  let candidate = selectedLoginMemberId
-    ? allMembers.find(m => m.MemberID === selectedLoginMemberId)
-    : null;
-
-  if (!candidate) {
-    const qLower = query.toLowerCase();
-    const exact = allMembers.filter(m => {
-      if (isDeceased(m)) return false;
-      const nick = (m.Nickname || "").trim().toLowerCase();
-      const full = (m.FullName || "").trim().toLowerCase();
-      const email = (m.Email || "").trim().toLowerCase();
-      return nick === qLower || full === qLower || email === qLower;
-    });
-
-    if (exact.length === 1) {
-      candidate = exact[0];
-    } else if (exact.length > 1) {
-      onLoginLookupInput(query);
-      errorEl.textContent = "Multiple relatives match—tap your profile from the list above.";
-      return;
-    } else {
-      const partial = findMatchingMembers(query);
-      if (partial.length === 1) {
-        candidate = partial[0];
-      } else if (partial.length > 1) {
-        onLoginLookupInput(query);
-        errorEl.textContent = "Tap your name from the matching profiles above.";
-        return;
-      }
-    }
-  }
-
-  if (!candidate) {
-    errorEl.textContent = "Could not find that nickname, name, or email.";
-    return;
-  }
-
-  const savedPin = getMemberPin(candidate);
-  if (savedPin && enteredPin !== savedPin) {
-    errorEl.textContent = "Incorrect PIN for this profile.";
-    return;
-  }
-
-  btn.disabled = true;
-  btn.textContent = "Signing in...";
-  errorEl.textContent = "";
-
-  try {
-    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "profileLogin",
-        MemberID: candidate.MemberID,
-        Lookup: query,
-        ProfilePIN: enteredPin
+  const select = modal.querySelector("#viewer-member-select");
+  const sorted = [...allMembers].sort((a, b) => (a.FullName || "").localeCompare(b.FullName || ""));
+  select.innerHTML =
+    `<option value="">-- Choose your profile --</option>` +
+    sorted
+      .map(m => {
+        const nick = m.Nickname ? ` (${m.Nickname})` : "";
+        const selected = m.MemberID === viewerId ? "selected" : "";
+        return `<option value="${escapeHtml(m.MemberID)}" ${selected}>${escapeHtml(m.FullName)}${escapeHtml(nick)}</option>`;
       })
-    });
-    const result = await res.json();
+      .join("");
 
-    if (result.status === "success" || result.ok) {
-      clearAdminSession();
-      viewerId = result.memberId || candidate.MemberID;
-      localStorage.setItem("family_tree_me_id", viewerId);
-      if (enteredPin) {
-        viewerPin = enteredPin;
-        sessionStorage.setItem("family_tree_me_pin", viewerPin);
-      } else {
-        viewerPin = "";
-        sessionStorage.removeItem("family_tree_me_pin");
-      }
-      document.getElementById("profile-overlay").style.display = "none";
-      await fetchMembers();
-      setTimeout(() => centerOnPrimitivoAndMonica(false, "smooth"), 60);
-    } else {
-      errorEl.textContent = result.message || result.error || "Could not sign in.";
-    }
-  } catch (err) {
-    console.error(err);
-    errorEl.textContent = "Sign-in request failed. Please try again.";
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Continue to Tree";
-  }
+  const pinInput = modal.querySelector("#viewer-pin-input");
+  if (pinInput) pinInput.value = viewerPin || "";
+
+  modal.style.display = "flex";
 }
 
-function logoutViewer() {
-  viewerId = "";
-  viewerPin = "";
-  localStorage.removeItem("family_tree_me_id");
-  sessionStorage.removeItem("family_tree_me_pin");
-  clearAdminSession();
-  const overlay = document.getElementById("profile-overlay");
-  if (overlay) overlay.style.display = "none";
-  renderViewerStatus();
+function closeViewerSelectModal() {
+  const modal = document.getElementById("viewer-select-modal");
+  if (modal) modal.style.display = "none";
+}
+
+function saveViewerSelection() {
+  const select = document.getElementById("viewer-member-select");
+  const pinInput = document.getElementById("viewer-pin-input");
+  const chosenId = select ? select.value : "";
+  const chosenPin = pinInput ? pinInput.value.trim() : "";
+
+  if (!chosenId) {
+    alert("Please select your name first.");
+    return;
+  }
+  if (!/^\d{4,8}$/.test(chosenPin)) {
+    alert("Please enter your 4-digit family PIN.");
+    return;
+  }
+
+  viewerId = chosenId;
+  viewerPin = chosenPin;
+  isAdminMode = false;
+  persistSessionState();
+  renderViewerSessionBar();
+  closeViewerSelectModal();
   renderTree();
-  generateDidYouKnow();
 }
 
-async function deleteMember(memberId, isSelfRemoval = false) {
-  const target = allMembers.find(m => m.MemberID === memberId);
-  if (!target) return;
+function clearViewerSelection() {
+  logoutSession();
+  closeViewerSelectModal();
+}
 
-  const hasAdminAccess = Boolean(isAdmin && adminToken);
-
-  if (!hasAdminAccess && isSelfRemoval && target.MemberID !== viewerId) {
-    alert("You can only remove your own signed-in profile.");
-    return;
-  }
-
-  const linkedRelatives = allMembers.filter(m => m.RelatedToID === memberId);
-  if (linkedRelatives.length > 0) {
-    const names = linkedRelatives.map(r => r.Nickname || r.FullName).join(", ");
-    alert(
-      `Cannot remove ${target.FullName} while other members (${names}) are linked to this profile. Update or remove their relationship first.`
-    );
-    return;
-  }
-
-  const label = `${target.FullName}${target.Nickname ? ` (${target.Nickname})` : ""}`;
-  const confirmed = confirm(
-    isSelfRemoval && !hasAdminAccess
-      ? `Remove your profile (${label}) from the family tree? This will delete your entry and cannot be undone.`
-      : `Remove ${label} from the family tree? This cannot be undone.`
-  );
-  if (!confirmed) return;
-
-  let pinToSend = viewerPin;
-  if (!hasAdminAccess && !pinToSend && (target.HasPIN || getMemberPin(target))) {
-    pinToSend = (prompt(`Enter PIN for ${label} to confirm removal:`) || "").trim();
-    if (!pinToSend) return;
-  }
+// ==========================================
+// 3. DATA LOADING & TREE HIERARCHY
+// ==========================================
+async function loadFamilyTree() {
+  const loader = document.getElementById("loader");
+  const container = document.getElementById("tree-container");
+  if (loader) loader.style.display = "block";
+  if (container) container.innerHTML = "";
 
   try {
-    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "delete",
-        MemberID: memberId,
-        ActorMemberID: viewerId,
-        ProfilePIN: hasAdminAccess ? "" : pinToSend,
-        isAdmin: hasAdminAccess,
-        adminToken: hasAdminAccess ? adminToken : ""
-      })
-    });
-    const result = await res.json();
+    const res = await fetch(`${API_URL}?action=getTree`, { cache: "no-store" });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Failed to load family tree");
 
-    if (result.status === "success" || result.ok) {
-      if (viewerId === memberId) {
-        viewerId = "";
-        viewerPin = "";
-        localStorage.removeItem("family_tree_me_id");
-        sessionStorage.removeItem("family_tree_me_pin");
-      }
-      document.getElementById("profile-overlay").style.display = "none";
-      await fetchMembers();
-    } else {
-      alert("Error removing entry: " + (result.message || result.error || "Unknown error"));
-    }
+    allMembers = Array.isArray(data.members) ? data.members : [];
+    if (loader) loader.style.display = "none";
+    renderViewerSessionBar();
+    renderTree();
+    loadAllNotesBackground();
   } catch (err) {
-    console.error(err);
-    alert("Could not remove entry. Please try again.");
+    if (loader) loader.style.display = "none";
+    if (container) {
+      container.innerHTML = `<p style="color:#dc2626;padding:24px;">Error loading tree: ${escapeHtml(err.message)}</p>`;
+    }
   }
 }
 
-function removeMe() {
-  if (!viewerId) return;
-  deleteMember(viewerId, true);
+function getSpousesFor(memberId) {
+  return allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === memberId);
+}
+
+function getDirectChildrenOf(parentId) {
+  return allMembers
+    .filter(m => m.Role === "Descendant" && m.RelatedToID === parentId)
+    .sort((a, b) => {
+      const orderA = Number(a.BirthOrder) || 999;
+      const orderB = Number(b.BirthOrder) || 999;
+      if (orderA !== orderB) return orderA - orderB;
+      return String(a.BirthDate || "").localeCompare(String(b.BirthDate || ""));
+    });
+}
+
+function countAllDescendants(memberId) {
+  const direct = getDirectChildrenOf(memberId);
+  let total = direct.length;
+  direct.forEach(child => {
+    total += countAllDescendants(child.MemberID);
+  });
+  return total;
+}
+
+function toggleBranchCollapse(event, memberId) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (!memberId) return;
+
+  const willExpand = collapsedBranchIds.has(memberId);
+  if (willExpand) {
+    collapsedBranchIds.delete(memberId);
+  } else {
+    collapsedBranchIds.add(memberId);
+  }
+
+  renderTree({ animateBranchId: willExpand ? memberId : null });
+}
+
+function renderTree(options = {}) {
+  const { animateBranchId = null } = options;
+  const container = document.getElementById("tree-container");
+  if (!container) return;
+
+  const roots = allMembers.filter(m => m.Role === "Root" || (!m.RelatedToID && m.Role !== "Spouse"));
+  if (!roots.length) {
+    container.innerHTML = `<p style="padding:24px;color:var(--muted);">No root family member found yet.</p>`;
+    return;
+  }
+
+  const ul = document.createElement("ul");
+  roots.forEach(root => {
+    ul.appendChild(buildSubtreeNode(root, 1, animateBranchId));
+  });
+
+  container.innerHTML = "";
+  container.appendChild(ul);
+  updateUnreadBadgesUI();
+}
+
+function buildSubtreeNode(member, depth = 1, animateBranchId = null) {
+  const li = document.createElement("li");
+  const spouses = getSpousesFor(member.MemberID);
+  const children = getDirectChildrenOf(member.MemberID);
+  const hasChildren = children.length > 0;
+  const isCollapsed = hasChildren && collapsedBranchIds.has(member.MemberID);
+
+  const coupleDiv = document.createElement("div");
+  coupleDiv.className = "couple-group";
+  if (hasChildren) {
+    coupleDiv.classList.add("has-children");
+    coupleDiv.classList.add(isCollapsed ? "is-branch-collapsed" : "is-branch-expanded");
+  }
+
+  coupleDiv.appendChild(createMemberCard(member, depth));
+
+  spouses.forEach(sp => {
+    const link = document.createElement("span");
+    link.className = "couple-link";
+    coupleDiv.appendChild(link);
+    coupleDiv.appendChild(createMemberCard(sp, depth));
+  });
+
+  if (hasChildren) {
+    const descCount = countAllDescendants(member.MemberID);
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = `branch-toggle-btn ${isCollapsed ? "is-collapsed" : "is-expanded"}`;
+    toggleBtn.setAttribute("aria-expanded", String(!isCollapsed));
+    toggleBtn.title = isCollapsed
+      ? `Show ${descCount} descendant${descCount === 1 ? "" : "s"}`
+      : `Hide ${descCount} descendant${descCount === 1 ? "" : "s"}`;
+    toggleBtn.innerHTML = isCollapsed
+      ? `<span>+ Show (${descCount})</span>`
+      : `<span>− Hide (${descCount})</span>`;
+    toggleBtn.onclick = e => toggleBranchCollapse(e, member.MemberID);
+    coupleDiv.appendChild(toggleBtn);
+  }
+
+  li.appendChild(coupleDiv);
+
+  if (hasChildren && !isCollapsed) {
+    const childUl = document.createElement("ul");
+    if (animateBranchId && animateBranchId === member.MemberID) {
+      childUl.classList.add("pop-down-enter");
+    }
+    children.forEach(ch => {
+      childUl.appendChild(buildSubtreeNode(ch, depth + 1, animateBranchId));
+    });
+    li.appendChild(childUl);
+  }
+
+  return li;
+}
+
+function isDeceased(member) {
+  if (!member) return false;
+  const status = String(member.Status || member.LifeStatus || member.LivingStatus || "").trim().toLowerCase();
+  if (["deceased", "passed", "passed away", "in memoriam", "late", "dead"].includes(status)) {
+    return true;
+  }
+  const passedDate = getPassedDateRaw(member);
+  return Boolean(passedDate && String(passedDate).trim());
+}
+
+function getPassedDateRaw(member) {
+  if (!member) return "";
+  return member.DateOfPassing || member.PassedDate || member.DeathDate || member.DateDied || "";
+}
+
+function extractYear(dateVal) {
+  if (!dateVal) return null;
+  const str = String(dateVal).trim();
+  const isoMatch = /^(\d{4})[-/]\d{1,2}[-/]\d{1,2}/.exec(str);
+  if (isoMatch) return Number(isoMatch[1]);
+
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.getFullYear();
+  }
+
+  const anyYear = /\b(18\d{2}|19\d{2}|20\d{2})\b/.exec(str);
+  return anyYear ? Number(anyYear[1]) : null;
+}
+
+function getBirthYear(birthDateVal) {
+  return extractYear(birthDateVal);
+}
+
+function getPassedYear(member) {
+  return extractYear(getPassedDateRaw(member));
+}
+
+function formatLifespanYears(member) {
+  if (!member || !isDeceased(member)) return "";
+  const birthYr = getBirthYear(member.BirthDate);
+  const passedYr = getPassedYear(member);
+  if (birthYr && passedYr) return `${birthYr}–${passedYr}`;
+  if (passedYr) return `Passed ${passedYr}`;
+  if (birthYr) return `Born ${birthYr}`;
+  return "In Loving Memory";
+}
+
+function createMemberCard(member, depth = 1) {
+  const card = document.createElement("div");
+  const deceased = isDeceased(member);
+  const branchTone = ((Math.max(1, Number(depth) || 1) - 1) % 6) + 1;
+
+  card.className = "member-card";
+  card.setAttribute("data-branch-tone", String(branchTone));
+  if (deceased) card.classList.add("is-deceased");
+  card.setAttribute("data-member-id", member.MemberID);
+  if (member.MemberID === viewerId) {
+    card.classList.add("is-me");
+  }
+  card.onclick = () => openProfileDrawer(member.MemberID);
+
+  if (member.Role === "Descendant" && member.BirthOrder) {
+    const badge = document.createElement("span");
+    const orderNum = Number(member.BirthOrder);
+    const isBunso = String(member.IsBunso || "").toUpperCase() === "TRUE";
+    badge.className = "order-badge" + (orderNum === 1 || isBunso ? " special" : "");
+    badge.textContent = orderNum === 1 ? "#1 • Panganay" : isBunso ? `#${orderNum} • Bunso` : `#${orderNum}`;
+    card.appendChild(badge);
+  }
+
+  if (member.MemberID === viewerId) {
+    const meBadge = document.createElement("span");
+    meBadge.className = "me-badge";
+    meBadge.textContent = "This is me";
+    card.appendChild(meBadge);
+  }
+
+  const unreadCount = getUnreadNotesCount(member.MemberID);
+  if (unreadCount > 0) {
+    card.classList.add("has-unread-notes");
+    const unreadBadge = document.createElement("span");
+    unreadBadge.className = "unread-note-badge" + (member.MemberID === viewerId ? " has-me-offset" : "");
+    unreadBadge.textContent = `💬 ${unreadCount} new`;
+    unreadBadge.title = `${unreadCount} unread note${unreadCount > 1 ? "s" : ""}`;
+    card.appendChild(unreadBadge);
+  }
+
+  card.appendChild(createAvatarElement(member, "avatar"));
+
+  const nameEl = document.createElement("div");
+  nameEl.className = "card-name";
+  nameEl.textContent = member.FullName || "Unnamed";
+  card.appendChild(nameEl);
+
+  if (member.Nickname) {
+    const nickEl = document.createElement("div");
+    nickEl.className = "card-nickname";
+    nickEl.textContent = `"${member.Nickname}"`;
+    card.appendChild(nickEl);
+  }
+
+  if (deceased) {
+    const memorialChip = document.createElement("div");
+    memorialChip.className = "memorial-chip";
+    memorialChip.textContent = `🕊️ ${formatLifespanYears(member)}`;
+    card.appendChild(memorialChip);
+  }
+
+  return card;
+}
+
+function getInitials(name) {
+  const parts = String(name || "?").trim().split(/\s+/);
+  return ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "?";
+}
+
+function createAvatarElement(member, className) {
+  const photoUrl = normalizePhotoUrl(member.PhotoURL);
+  if (photoUrl) {
+    const img = document.createElement("img");
+    img.className = className;
+    if (isDeceased(member) && className.includes("profile-avatar")) {
+      img.classList.add("deceased-avatar");
+    }
+    img.src = photoUrl;
+    img.alt = member.FullName || "Member photo";
+    img.loading = "lazy";
+    img.onerror = function () {
+      const fallback = document.createElement("div");
+      fallback.className = className;
+      if (isDeceased(member) && className.includes("profile-avatar")) {
+        fallback.classList.add("deceased-avatar");
+      }
+      fallback.textContent = getInitials(member.FullName);
+      this.replaceWith(fallback);
+    };
+    return img;
+  }
+
+  const div = document.createElement("div");
+  div.className = className;
+  if (isDeceased(member) && className.includes("profile-avatar")) {
+    div.classList.add("deceased-avatar");
+  }
+  div.textContent = getInitials(member.FullName);
+  return div;
+}
+
+function normalizePhotoUrl(url) {
+  if (!url) return "";
+  const clean = String(url).trim();
+  if (!clean) return "";
+
+  const driveMatch1 = /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(clean);
+  if (driveMatch1 && driveMatch1[1]) {
+    return `https://drive.google.com/thumbnail?id=${driveMatch1[1]}&sz=w400`;
+  }
+
+  const driveMatch2 = /[?&]id=([a-zA-Z0-9_-]+)/.exec(clean);
+  if (clean.includes("drive.google.com") && driveMatch2 && driveMatch2[1]) {
+    return `https://drive.google.com/thumbnail?id=${driveMatch2[1]}&sz=w400`;
+  }
+
+  return clean;
+}
+
+// ==========================================
+// 4. PROFILE DRAWER & FAMILY WALL NOTES
+// ==========================================
+function formatBirthDate(val) {
+  if (!val) return "";
+  const str = String(val).trim();
+  const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(str);
+  if (isoMatch) return isoMatch[1];
+
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    const yyyy = parsed.getFullYear();
+    const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+    const dd = String(parsed.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return str;
+}
+
+function formatMonthDay(birthDateStr) {
+  const clean = formatBirthDate(birthDateStr);
+  if (!clean) return "";
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(clean);
+  if (!match) return "";
+  const monthIdx = Number(match[1]) - 1;
+  const dayNum = Number(match[2]);
+  const months = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  const monthName = months[monthIdx];
+  if (!monthName || dayNum < 1 || dayNum > 31) return "";
+  return `${monthName} ${dayNum}`;
 }
 
 function getPrimitivoMember() {
   return (
-    allMembers.find(m => {
-      const full = String(m.FullName || "").trim().toLowerCase();
-      const nick = String(m.Nickname || "").trim().toLowerCase();
-      return (
-        full === "primitivo bernaldez" ||
-        full.startsWith("primitivo ") ||
-        nick === "lolo" ||
-        nick.startsWith("lolo ")
-      );
-    }) ||
-    allMembers.find(m => m.Role === "Root" || !m.RelatedToID) ||
+    allMembers.find(m => m.MemberID === "M001") ||
+    allMembers.find(m => /primitivo/i.test(String(m.FullName || ""))) ||
+    allMembers.find(m => m.Role === "Root") ||
     null
   );
 }
 
-function centerOnPrimitivoAndMonica(shouldOpenProfile = false, scrollBehavior = "smooth") {
+function getBannerPhotoUrlForMember(member) {
+  const ownPhoto = normalizePhotoUrl(member?.PhotoURL);
+  if (ownPhoto) return ownPhoto;
   const primitivo = getPrimitivoMember();
-  if (!primitivo) return;
-
-  const node = document.getElementById(`node-${primitivo.MemberID}`);
-  const viewport = document.querySelector(".tree-viewport");
-
-  if (node) {
-    document.querySelectorAll(".member-card").forEach(c => c.classList.remove("highlighted"));
-    node.classList.add("highlighted");
-
-    const coupleGroup = node.closest(".couple-group") || node;
-    const targetRect = coupleGroup.getBoundingClientRect();
-
-    if (viewport && viewport.scrollWidth > viewport.clientWidth) {
-      const vpRect = viewport.getBoundingClientRect();
-      const targetCenterX =
-        targetRect.left - vpRect.left + viewport.scrollLeft + targetRect.width / 2;
-      viewport.scrollTo({
-        left: Math.max(0, targetCenterX - viewport.clientWidth / 2),
-        behavior: scrollBehavior
-      });
-    }
-
-    const pageCenterY = targetRect.top + window.scrollY + targetRect.height / 2;
-    window.scrollTo({
-      top: Math.max(0, pageCenterY - window.innerHeight * 0.35),
-      behavior: scrollBehavior
-    });
-  }
-
-  if (shouldOpenProfile) {
-    openProfile(primitivo.MemberID);
-  }
+  return normalizePhotoUrl(primitivo?.PhotoURL) || "";
 }
 
-function focusMember(memberId, shouldOpenProfile = true) {
-  const target = allMembers.find(m => m.MemberID === memberId);
-  if (target) {
-    expandAncestorsForMember(memberId);
-    renderTree();
+function openPhotoLightbox(photoUrl, captionText = "") {
+  if (!photoUrl) return;
+  let overlay = document.getElementById("photo-lightbox-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "photo-lightbox-overlay";
+    overlay.className = "photo-lightbox-overlay";
+    overlay.style.display = "none";
+    overlay.onclick = () => closePhotoLightbox();
+    overlay.innerHTML = `
+      <img id="photo-lightbox-img" class="photo-lightbox-img" alt="Full size photo" />
+      <div id="photo-lightbox-caption" class="photo-lightbox-caption"></div>
+    `;
+    document.body.appendChild(overlay);
   }
 
-  const node = document.getElementById(`node-${memberId}`);
-  if (node) {
-    document.querySelectorAll(".member-card").forEach(c => c.classList.remove("highlighted"));
-    node.classList.add("highlighted");
-    node.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
-  }
-  if (shouldOpenProfile) {
-    openProfile(memberId);
-  }
+  const img = overlay.querySelector("#photo-lightbox-img");
+  const cap = overlay.querySelector("#photo-lightbox-caption");
+  img.src = photoUrl;
+  img.alt = captionText || "Family member photo";
+  cap.textContent = captionText ? `${captionText} — Click anywhere to close` : "Click anywhere to close";
+  overlay.style.display = "flex";
 }
 
-function openProfile(memberId) {
+function closePhotoLightbox() {
+  const overlay = document.getElementById("photo-lightbox-overlay");
+  if (overlay) overlay.style.display = "none";
+}
+
+function openProfileDrawer(memberId) {
   const m = allMembers.find(x => x.MemberID === memberId);
   if (!m) return;
 
+  const overlay = document.getElementById("drawer-overlay");
+  const content = document.getElementById("profile-content");
+  if (!overlay || !content) return;
+
+  overlay.setAttribute("data-member-id", memberId);
+
+  const hobbies = String(m.Hobbies || "").split(",").map(s => s.trim()).filter(Boolean);
+  const sports = String(m.Sports || "").split(",").map(s => s.trim()).filter(Boolean);
+  const bday = formatBirthDate(m.BirthDate);
+  const passedDate = formatBirthDate(getPassedDateRaw(m));
   const deceased = isDeceased(m);
-  const lifespanBadge = deceased ? formatLifespanBadge(m) : "";
-  const passedFormatted = deceased ? formatPassedDate(m) : "";
-  const roleSummary = getFamilyRoleSummary(m);
-  const initials = getInitials(m.FullName);
-  const avatar = m.PhotoURL
-    ? `<img src="${escapeHtml(m.PhotoURL)}" class="profile-avatar ${deceased ? 'deceased-avatar' : ''}" alt="${escapeHtml(m.FullName)}" title="Tap to view full photo" onclick="openPhotoLightbox('${escapeHtml(m.PhotoURL).replace(/'/g, "\\'")}', '${escapeHtml(m.FullName).replace(/'/g, "\\'")}')" />`
-    : `<div class="profile-avatar ${deceased ? 'deceased-avatar' : ''}">${escapeHtml(initials)}</div>`;
+  const lifespanText = formatLifespanYears(m);
+  const isMe = m.MemberID === viewerId;
+  const photoUrl = normalizePhotoUrl(m.PhotoURL);
+  const bannerPhotoUrl = getBannerPhotoUrlForMember(m);
+  const canEditMember = isAdminMode;
 
-  let socials = {};
-  try { socials = JSON.parse(m.Socials || "{}"); } catch (e) {}
-
-  const hobbies = (m.Hobbies || "").split(",").map(s => s.trim()).filter(Boolean);
-  const sports = (m.Sports || "").split(",").map(s => s.trim()).filter(Boolean);
-  const hasAdminAccess = Boolean(isAdmin && adminToken);
-  const isMe = !deceased && m.MemberID === viewerId;
-  const canEdit = hasAdminAccess || isMe || deceased;
-  const bdayMonthDay = formatMonthDay(m.BirthDate);
-  const birthYr = getBirthYear(m.BirthDate);
-  const passedYr = deceased ? getPassedYear(m) : null;
-
-  let ageAtPassingText = "";
-  if (deceased && birthYr && passedYr && passedYr >= birthYr) {
-    ageAtPassingText = ` (Age ${passedYr - birthYr})`;
+  const avatarEl = createAvatarElement(m, "profile-avatar");
+  if (photoUrl) {
+    avatarEl.title = "Click to view full-size photo";
+    avatarEl.onclick = e => {
+      e.stopPropagation();
+      openPhotoLightbox(photoUrl, m.FullName || "Family Member");
+    };
   }
 
-  const inlineMetaParts = [];
-  if (deceased && lifespanBadge && lifespanBadge !== "In Loving Memory") {
-    inlineMetaParts.push(`${escapeHtml(lifespanBadge)}${escapeHtml(ageAtPassingText)}`);
-  }
-  if (roleSummary) {
-    inlineMetaParts.push(escapeHtml(roleSummary));
-  }
-  if (!deceased && m.Occupation) {
-    inlineMetaParts.push(`💼 ${escapeHtml(m.Occupation)}`);
-  }
-  if (!deceased && m.City) {
-    inlineMetaParts.push(`📍 ${escapeHtml(m.City)}`);
+  const stickyHeader = document.createElement("div");
+  stickyHeader.className = "profile-sticky-header profile-hero-card";
+
+  const bannerDiv = document.createElement("div");
+  bannerDiv.className = deceased ? "profile-hero-banner" : "profile-hero-banner is-living-banner";
+
+  if (bannerPhotoUrl) {
+    const bannerImg = document.createElement("img");
+    bannerImg.className = "profile-hero-banner-img";
+    bannerImg.src = bannerPhotoUrl;
+    bannerImg.alt = "";
+    bannerImg.setAttribute("aria-hidden", "true");
+    bannerDiv.appendChild(bannerImg);
   }
 
-  const detailMetaParts = [];
-  if (deceased && m.Occupation) {
-    detailMetaParts.push(`💼 ${escapeHtml(m.Occupation)}`);
-  }
-  if (bdayMonthDay) {
-    detailMetaParts.push(`🎂 Born: ${escapeHtml(bdayMonthDay)}${birthYr ? ` (${birthYr})` : ''}`);
-  }
-  if (deceased && passedFormatted) {
-    detailMetaParts.push(`🕊️ Passed: ${escapeHtml(passedFormatted)}`);
-  }
-  if (deceased && m.City) {
-    detailMetaParts.push(`📍 ${escapeHtml(m.City)}`);
-  }
-
-  const botanicalSvg = `
-    <svg class="profile-hero-botanical" viewBox="0 0 420 130" preserveAspectRatio="none" aria-hidden="true">
-      <g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-        <path d="M-10,115 C35,85 65,45 95,8" />
-        <path d="M22,92 C8,76 6,58 18,46 C30,58 32,76 22,92 Z" />
-        <path d="M46,68 C32,52 32,34 45,22 C56,34 57,52 46,68 Z" />
-        <path d="M68,42 C56,28 58,12 70,2 C80,12 80,28 68,42 Z" />
-        <path d="M38,80 C56,74 72,80 78,94 C62,96 48,92 38,80 Z" />
-        <path d="M60,56 C78,50 94,56 100,70 C84,72 70,68 60,56 Z" />
-        <path d="M430,118 C382,86 352,46 322,6" />
-        <path d="M398,94 C412,78 414,60 402,48 C390,60 388,78 398,94 Z" />
-        <path d="M374,70 C388,54 388,36 375,24 C364,36 363,54 374,70 Z" />
-        <path d="M350,44 C362,30 360,14 348,4 C338,14 338,30 350,44 Z" />
-        <path d="M380,82 C362,76 346,82 340,96 C356,98 370,94 380,82 Z" />
-        <path d="M358,58 C340,52 324,58 318,72 C334,74 348,70 358,58 Z" />
-      </g>
+  bannerDiv.innerHTML += `
+    <svg class="profile-hero-botanical" viewBox="0 0 520 120" fill="none" aria-hidden="true">
+      <path d="M-10 105 C35 72 62 36 86 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M26 78 C8 74 -4 62 -4 46 C12 48 24 60 26 78 Z" fill="currentColor" opacity="0.55"/>
+      <path d="M48 52 C30 48 20 36 22 20 C36 24 46 36 48 52 Z" fill="currentColor" opacity="0.55"/>
+      <path d="M68 28 C54 22 48 10 54 -2 C66 4 72 14 68 28 Z" fill="currentColor" opacity="0.55"/>
+      <path d="M530 105 C485 72 458 36 434 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M494 78 C512 74 524 62 524 46 C508 48 496 60 494 78 Z" fill="currentColor" opacity="0.55"/>
+      <path d="M472 52 C490 48 500 36 498 20 C484 24 474 36 472 52 Z" fill="currentColor" opacity="0.55"/>
+      <path d="M452 28 C466 22 472 10 466 -2 C454 4 448 14 452 28 Z" fill="currentColor" opacity="0.55"/>
     </svg>
   `;
+  stickyHeader.appendChild(bannerDiv);
 
-  const livingBannerUrl = String(CONFIG.LIVING_BANNER_URL || "").trim();
-  const bannerContent = deceased
-    ? botanicalSvg
-    : (livingBannerUrl
-        ? `<img class="profile-hero-banner-img" src="${escapeHtml(livingBannerUrl)}" alt="Primitivo Monica Bernaldez Clan - PRIMOBER" />`
-        : botanicalSvg);
+  if (deceased) {
+    const cornerPill = document.createElement("span");
+    cornerPill.className = "memorial-corner-pill";
+    cornerPill.textContent = `🕊️ ${lifespanText}`;
+    stickyHeader.appendChild(cornerPill);
+  }
 
-  let html = `
-    <div class="profile-sticky-header profile-hero-card ${deceased ? 'is-memorial-hero' : 'is-living-hero'}">
-      <div class="profile-hero-banner ${deceased ? 'is-memorial-banner' : 'is-living-banner'}">
-        ${bannerContent}
-        ${deceased ? `<div class="memorial-corner-pill">🕊️ In Loving Memory</div>` : ''}
-        <button class="close-drawer hero-close-btn" onclick="document.getElementById('profile-overlay').style.display='none'">×</button>
-      </div>
+  const identityDiv = document.createElement("div");
+  identityDiv.className = "profile-hero-identity";
 
-      <div class="profile-hero-identity">
-        <div class="profile-hero-avatar-wrap">
-          ${avatar}
-        </div>
-        <h2 class="profile-hero-name">${escapeHtml(m.FullName)}</h2>
-        ${m.Nickname ? `<div class="profile-sub profile-hero-nick">“${escapeHtml(m.Nickname)}”</div>` : ''}
-        ${inlineMetaParts.length ? `<div class="profile-meta-inline">${inlineMetaParts.join(' <span class="meta-dot">•</span> ')}</div>` : ''}
-        ${detailMetaParts.length ? `<div class="profile-meta-subline">${detailMetaParts.join(' <span class="meta-dot">•</span> ')}</div>` : ''}
-      </div>
+  const avatarWrap = document.createElement("div");
+  avatarWrap.className = "profile-hero-avatar-wrap";
+  avatarWrap.appendChild(avatarEl);
+  identityDiv.appendChild(avatarWrap);
 
-      <div class="action-row profile-hero-actions">
-        ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
-        ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
-        ${canEdit ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
-        ${
-          hasAdminAccess
-            ? `<button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️ Delete Entry</button>`
-            : isMe
-              ? `
-                <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
-                <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
-              `
-              : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
-        }
-      </div>
-    </div>
+  const h2 = document.createElement("h2");
+  h2.className = "profile-hero-name";
+  h2.textContent = m.FullName || "Unnamed";
+  identityDiv.appendChild(h2);
 
-    <div class="profile-scroll-body">
-      ${deceased && m.PhotoCaption ? `<div class="profile-caption">📷 ${escapeHtml(m.PhotoCaption)}</div>` : ''}
-      ${deceased && m.MemorialNote ? `<div class="profile-tribute">“${escapeHtml(m.MemorialNote)}”</div>` : ''}
-      ${deceased && m.LifeBio ? `<div class="section-label">Life Highlights & Memories</div><p class="profile-bio">${escapeHtml(m.LifeBio)}</p>` : ''}
-  `;
+  if (m.Nickname) {
+    const nickDiv = document.createElement("div");
+    nickDiv.className = "profile-hero-nick";
+    nickDiv.textContent = `"${m.Nickname}"`;
+    identityDiv.appendChild(nickDiv);
+  }
+
+  const metaParts = [];
+  if (m.Occupation) metaParts.push(`<span>${escapeHtml(m.Occupation)}</span>`);
+  if (m.City) metaParts.push(`<span>${escapeHtml(m.City)}</span>`);
+  if (!deceased && bday) metaParts.push(`<span>Born ${escapeHtml(bday)}</span>`);
+
+  if (metaParts.length) {
+    const metaInline = document.createElement("div");
+    metaInline.className = "profile-meta-inline";
+    metaInline.innerHTML = metaParts.join('<span class="meta-dot">•</span>');
+    identityDiv.appendChild(metaInline);
+  }
+
+  const subParts = [];
+  if (deceased) {
+    if (bday) subParts.push(`Born ${escapeHtml(bday)}`);
+    if (passedDate) subParts.push(`Passed ${escapeHtml(passedDate)}`);
+  }
+  if (m.Role) subParts.push(escapeHtml(m.Role));
+  if (m.BirthOrder) subParts.push(`Order #${escapeHtml(String(m.BirthOrder))}`);
+
+  if (subParts.length) {
+    const subLine = document.createElement("div");
+    subLine.className = "profile-meta-subline";
+    subLine.innerHTML = subParts.join('<span class="meta-dot">•</span>');
+    identityDiv.appendChild(subLine);
+  }
+
+  const actionRow = document.createElement("div");
+  actionRow.className = "action-row profile-hero-actions";
+
+  if (m.Phone) {
+    const cleanPhone = String(m.Phone).replace(/[^+\d]/g, "");
+    actionRow.innerHTML += `
+      <a class="action-pill" href="tel:${escapeHtml(cleanPhone)}">📞 Call</a>
+      <a class="action-pill" href="sms:${escapeHtml(cleanPhone)}">💬 SMS</a>
+    `;
+  }
+  if (m.FacebookURL) {
+    actionRow.innerHTML += `<a class="action-pill" href="${escapeHtml(m.FacebookURL)}" target="_blank" rel="noopener">🌐 Facebook</a>`;
+  }
+  if (!isMe) {
+    actionRow.innerHTML += `<button type="button" class="action-pill" onclick="setAsMe('${escapeHtml(m.MemberID)}')">⭐ This is me</button>`;
+  }
+  if (canEditMember) {
+    actionRow.innerHTML += `<button type="button" class="action-pill" onclick="openEditMemberModal('${escapeHtml(m.MemberID)}')">✏️ Edit</button>`;
+    actionRow.innerHTML += `<button type="button" class="action-pill" style="color:#dc2626;" onclick="deleteMemberRecord('${escapeHtml(m.MemberID)}')">🗑️ Delete</button>`;
+  }
+
+  identityDiv.appendChild(actionRow);
+  stickyHeader.appendChild(identityDiv);
+
+  const scrollBody = document.createElement("div");
+  scrollBody.className = "profile-scroll-body";
+
+  if (photoUrl) {
+    const cap = document.createElement("div");
+    cap.className = "profile-caption";
+    cap.textContent = "Tap photo to view full size";
+    scrollBody.appendChild(cap);
+  }
+
+  if (deceased) {
+    const tribute = document.createElement("div");
+    tribute.className = "profile-tribute";
+    tribute.textContent = `Forever remembered by the Bernaldez family (${lifespanText}).`;
+    scrollBody.appendChild(tribute);
+  }
+
+  if (m.Bio) {
+    const bio = document.createElement("p");
+    bio.className = "profile-bio";
+    bio.textContent = m.Bio;
+    scrollBody.appendChild(bio);
+  }
 
   if (hobbies.length) {
-    html += `<div class="section-label">Hobbies</div><div class="tag-list">${hobbies.map(h => `<span class="tag">${escapeHtml(h)}</span>`).join("")}</div>`;
+    scrollBody.innerHTML += `
+      <div class="section-label">Hobbies</div>
+      <div class="tag-list">${hobbies.map(h => `<span class="tag">${escapeHtml(h)}</span>`).join("")}</div>
+    `;
   }
+
   if (sports.length) {
-    html += `<div class="section-label">Sports</div><div class="tag-list">${sports.map(s => `<span class="tag">${escapeHtml(s)}</span>`).join("")}</div>`;
+    scrollBody.innerHTML += `
+      <div class="section-label">Sports</div>
+      <div class="tag-list">${sports.map(s => `<span class="tag">${escapeHtml(s)}</span>`).join("")}</div>
+    `;
   }
-  if (socials.fb || socials.ig) {
-    html += `<div class="section-label">Social Profiles</div><div class="action-row">`;
-    if (socials.fb) {
-      const fbUrl = socials.fb.startsWith("http") ? socials.fb : `https://facebook.com/${socials.fb.replace(/^@/, "")}`;
-      html += `<a href="${escapeHtml(fbUrl)}" target="_blank" rel="noopener noreferrer" class="action-pill">Facebook: ${escapeHtml(socials.fb)}</a>`;
+
+  const wallContainer = document.createElement("div");
+  wallContainer.id = "profile-wall-section";
+  wallContainer.className = "wall-section";
+  wallContainer.innerHTML = `<div class="wall-empty">Loading family notes...</div>`;
+  scrollBody.appendChild(wallContainer);
+
+  content.innerHTML = "";
+  content.appendChild(stickyHeader);
+  content.appendChild(scrollBody);
+  overlay.style.display = "flex";
+
+  loadMemberNotes(memberId);
+}
+
+function closeProfileDrawer() {
+  const overlay = document.getElementById("drawer-overlay");
+  if (overlay) {
+    const mid = overlay.getAttribute("data-member-id");
+    if (mid) {
+      markMemberNotesAsSeen(mid, notesCacheByMember[mid] || []);
+      updateUnreadBadgesUI();
     }
-    if (socials.ig) {
-      const igUrl = socials.ig.startsWith("http") ? socials.ig : `https://instagram.com/${socials.ig.replace(/^@/, "")}`;
-      html += `<a href="${escapeHtml(igUrl)}" target="_blank" rel="noopener noreferrer" class="action-pill">Instagram: ${escapeHtml(socials.ig)}</a>`;
-    }
-    html += `</div>`;
-  }
-
-  const unreadNoteIds = new Set(getUnreadNotesForMember(m.MemberID).map(n => n.NoteID));
-  html += renderWallNotesSection(m, unreadNoteIds);
-  html += `</div>`;
-
-  document.getElementById("profile-drawer-content").innerHTML = html;
-  document.getElementById("profile-overlay").style.display = "flex";
-
-  if (unreadNoteIds.size > 0) {
-    markMemberNotesAsRead(m.MemberID);
-    renderViewerStatus();
-    setTimeout(() => renderTree(), 0);
+    overlay.style.display = "none";
   }
 }
 
-// ==========================================
-// 5B. FAMILY WALL & NOTES (ALL PROFILES + PIN)
-// ==========================================
-function formatRelativeTime(isoStr) {
-  if (!isoStr) return "Just now";
-  const ts = Date.parse(isoStr);
-  if (Number.isNaN(ts)) return "Recently";
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return "Just now";
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins} ${mins === 1 ? "min" : "mins"} ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} ${days === 1 ? "day" : "days"} ago`;
-  const weeks = Math.floor(days / 7);
-  if (weeks < 5) return `${weeks} ${weeks === 1 ? "week" : "weeks"} ago`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months} ${months === 1 ? "month" : "months"} ago`;
-  const years = Math.floor(days / 365);
-  return `${years} ${years === 1 ? "year" : "years"} ago`;
-}
+async function loadMemberNotes(memberId) {
+  const wallEl = document.getElementById("profile-wall-section");
+  if (!wallEl) return;
 
-function getNotesForMember(targetMemberId) {
-  return allWallNotes
-    .filter(n => n.TargetMemberID === targetMemberId)
-    .sort((a, b) => new Date(b.CreatedAt) - new Date(a.CreatedAt));
-}
-
-function toggleExpandWallNotes(targetMemberId) {
-  if (expandedWallTargets.has(targetMemberId)) {
-    expandedWallTargets.delete(targetMemberId);
-  } else {
-    expandedWallTargets.add(targetMemberId);
+  if (Array.isArray(notesCacheByMember[memberId])) {
+    renderMemberNotesWall(memberId, notesCacheByMember[memberId]);
   }
-  openProfile(targetMemberId);
-}
 
-function renderWallNotesSection(targetMember, unreadNoteIds = new Set()) {
-  const targetId = targetMember.MemberID;
-  const notes = getNotesForMember(targetId);
-  const isExpanded = expandedWallTargets.has(targetId);
-  const visibleNotes = isExpanded ? notes : notes.slice(0, 2);
-  const hasAdminAccess = Boolean(isAdmin && adminToken);
-  const safeTargetId = String(targetId).replace(/'/g, "\\'");
-  const newCount = unreadNoteIds.size;
+  try {
+    const res = await fetch(`${API_URL}?action=getNotes&memberId=${encodeURIComponent(memberId)}`, {
+      cache: "no-store"
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Failed to load notes");
 
-  const listHtml = notes.length
-    ? visibleNotes.map(note => {
-        const canDeleteNote = hasAdminAccess || (viewerId && note.AuthorMemberID === viewerId);
-        const safeNoteId = String(note.NoteID).replace(/'/g, "\\'");
-        const isUnread = unreadNoteIds.has(note.NoteID);
-        return `
-          <div class="wall-note-card ${isUnread ? "is-unread" : ""}">
-            <div class="wall-note-top">
-              <div class="wall-note-author-wrap">
-                ${isUnread ? `<span class="wall-new-pill">NEW</span>` : ""}
-                <span>From: <strong>${escapeHtml(note.AuthorName || "Relative")}</strong></span>
-                ${note.RelationLabel ? `<span class="wall-note-rel">${escapeHtml(note.RelationLabel)}</span>` : ""}
-                ${note.Verified ? `<span class="wall-verified-badge" title="PIN Verified Relative">✓</span>` : ""}
-              </div>
-              <div class="wall-note-meta">
-                <span>${escapeHtml(formatRelativeTime(note.CreatedAt))}</span>
-                ${canDeleteNote ? `<button type="button" class="wall-note-delete" title="Delete note" onclick="deleteWallNote('${safeNoteId}', '${safeTargetId}')">×</button>` : ""}
-              </div>
-            </div>
-            <p class="wall-note-message">${escapeHtml(note.Message)}</p>
-          </div>
-        `;
-      }).join("")
-    : `<div class="wall-empty">No notes yet for ${escapeHtml(targetMember.Nickname || targetMember.FullName)}. Be the first to leave a message!</div>`;
-
-  const viewAllHtml = !isExpanded && notes.length > 2
-    ? `<button type="button" class="wall-view-all-btn" onclick="toggleExpandWallNotes('${safeTargetId}')">View all ${notes.length} notes</button>`
-    : (isExpanded && notes.length > 2
-      ? `<button type="button" class="wall-view-all-btn" onclick="toggleExpandWallNotes('${safeTargetId}')">Show fewer notes</button>`
-      : "");
-
-  return `
-    <div class="wall-section" id="wall-section-${escapeHtml(targetId)}">
-      <div class="wall-header">
-        <h3 class="wall-heading">💬 Family Wall & Notes</h3>
-        <div style="display:inline-flex;align-items:center;gap:6px;">
-          ${newCount > 0 ? `<span class="wall-new-header-pill">${newCount} new</span>` : ""}
-          <span class="wall-count-pill">${notes.length} ${notes.length === 1 ? "note" : "notes"}</span>
+    const notes = Array.isArray(data.notes) ? data.notes : [];
+    notesCacheByMember[memberId] = notes;
+    renderMemberNotesWall(memberId, notes);
+  } catch (err) {
+    if (!Array.isArray(notesCacheByMember[memberId])) {
+      wallEl.innerHTML = `
+        <div class="wall-header">
+          <h3 class="wall-heading">💬 Family Wall &amp; Notes</h3>
         </div>
+        <div class="wall-empty">Could not load notes right now.</div>
+        <button type="button" class="btn-primary wall-leave-btn" onclick="openLeaveNoteModal('${escapeHtml(memberId)}')">
+          ✍️ Leave a Note
+        </button>
+      `;
+    }
+  }
+}
+
+function renderMemberNotesWall(memberId, notes, showAll = false) {
+  const wallEl = document.getElementById("profile-wall-section");
+  if (!wallEl) return;
+
+  const member = allMembers.find(m => m.MemberID === memberId);
+  const firstName = (member?.Nickname || member?.FullName || "this relative").split(" ")[0];
+  const lastSeen = wallLastSeenMap[memberId] || 0;
+  const unreadCount = getUnreadNotesCount(memberId, notes);
+  const visibleNotes = showAll ? notes : notes.slice(0, 3);
+  const hiddenCount = Math.max(0, notes.length - visibleNotes.length);
+
+  const notesHtml = notes.length
+    ? `
+      <div class="wall-list">
+        ${visibleNotes.map(n => {
+          const ts = normalizeNoteTimestamp(n.CreatedAt || n.Timestamp || n.Date);
+          const isUnreadNote = lastSeen > 0 && ts > lastSeen;
+          const canDelete = isAdminMode || (viewerId && n.AuthorID === viewerId);
+          return `
+            <div class="wall-note-card ${isUnreadNote ? "is-unread" : ""}">
+              <div class="wall-note-top">
+                <div class="wall-note-author-wrap">
+                  <strong>${escapeHtml(n.AuthorName || "Family Member")}</strong>
+                  ${n.RelationshipLabel ? `<span class="wall-note-rel">${escapeHtml(n.RelationshipLabel)}</span>` : ""}
+                  ${isUnreadNote ? `<span class="wall-new-pill">NEW</span>` : ""}
+                  ${n.AuthorID ? `<span class="wall-verified-badge" title="Verified Family Member">✓</span>` : ""}
+                </div>
+                <div class="wall-note-meta">
+                  <span>${escapeHtml(formatNoteDate(n.CreatedAt))}</span>
+                  ${canDelete ? `<button type="button" class="wall-note-delete" title="Delete note" onclick="deleteWallNote('${escapeHtml(n.NoteID)}', '${escapeHtml(memberId)}')">🗑️</button>` : ""}
+                </div>
+              </div>
+              <p class="wall-note-message">${escapeHtml(n.Message || "")}</p>
+            </div>
+          `;
+        }).join("")}
       </div>
-      <div class="wall-list">${listHtml}</div>
-      ${viewAllHtml}
-      <button type="button" class="btn-primary wall-leave-btn" onclick="openLeaveNoteModal('${safeTargetId}')">✍️ Leave a Note</button>
+      ${hiddenCount > 0 ? `<button type="button" class="wall-view-all-btn" onclick="expandAllMemberNotes('${escapeHtml(memberId)}')">View all ${notes.length} notes</button>` : ""}
+    `
+    : `<div class="wall-empty">No notes yet for ${escapeHtml(firstName)}. Be the first to leave a memory or greeting!</div>`;
+
+  wallEl.innerHTML = `
+    <div class="wall-header">
+      <h3 class="wall-heading">
+        💬 Family Wall &amp; Notes
+        ${unreadCount > 0 ? `<span class="wall-new-header-pill">${unreadCount} new</span>` : ""}
+      </h3>
+      <span class="wall-count-pill">${notes.length} ${notes.length === 1 ? "note" : "notes"}</span>
     </div>
+    ${notesHtml}
+    <button type="button" class="btn-primary wall-leave-btn" onclick="openLeaveNoteModal('${escapeHtml(memberId)}')">
+      ✍️ Leave a Note
+    </button>
   `;
+}
+
+function expandAllMemberNotes(memberId) {
+  const notes = notesCacheByMember[memberId] || [];
+  renderMemberNotesWall(memberId, notes, true);
+}
+
+function formatNoteDate(val) {
+  if (!val) return "";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function openLeaveNoteModal(targetMemberId) {
   const target = allMembers.find(m => m.MemberID === targetMemberId);
   if (!target) return;
 
-  const targetLabel = target.Nickname || target.FullName;
-  const livingRelatives = allMembers
-    .filter(m => !isDeceased(m) && m.MemberID !== target.MemberID)
-    .sort((a, b) => (a.Nickname || a.FullName).localeCompare(b.Nickname || b.FullName));
-
-  const fallbackPool = livingRelatives.length
-    ? livingRelatives
-    : allMembers.filter(m => !isDeceased(m));
-
-  const defaultAuthorId = viewerId && fallbackPool.some(m => m.MemberID === viewerId)
-    ? viewerId
-    : (fallbackPool[0] ? fallbackPool[0].MemberID : "");
-
-  const optionsHtml = fallbackPool.map(rel => {
-    const relTag = getRelationshipLabel(target, rel);
-    const displayName = rel.Nickname ? `${rel.FullName} (${rel.Nickname})` : rel.FullName;
-    const suffix = relTag && relTag !== "relative" ? ` (${relTag})` : "";
-    return `<option value="${escapeHtml(rel.MemberID)}" ${rel.MemberID === defaultAuthorId ? "selected" : ""}>${escapeHtml(displayName + suffix)}</option>`;
-  }).join("");
-
-  const safeTargetId = String(target.MemberID).replace(/'/g, "\\'");
-
-  document.getElementById("profile-drawer-content").innerHTML = `
-    <button type="button" class="close-drawer" onclick="openProfile('${safeTargetId}')">×</button>
-    <h2 style="margin:0 0 14px;">Leave a Note for ${escapeHtml(targetLabel)}</h2>
-
-    <form id="leave-note-form" onsubmit="submitWallNote(event, '${safeTargetId}')">
-      <div class="form-group">
-        <label for="NoteAuthorSelect">Your Name (Relative) *</label>
-        <select id="NoteAuthorSelect" required>
-          <option value="">-- Select your name --</option>
-          ${optionsHtml}
-        </select>
+  let modal = document.getElementById("leave-note-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "leave-note-modal";
+    modal.className = "overlay";
+    modal.style.display = "none";
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:440px;">
+        <button type="button" class="close-drawer" onclick="closeLeaveNoteModal()">×</button>
+        <h2 id="note-modal-title" style="margin:0 0 6px;">Leave a Note</h2>
+        <p id="note-modal-sub" class="modal-sub"></p>
+        <form id="leave-note-form">
+          <input type="hidden" id="note-target-id" />
+          <div class="form-group" id="note-author-select-group">
+            <label for="note-author-member-select">Who is writing this note? *</label>
+            <select id="note-author-member-select"></select>
+          </div>
+          <div class="form-group" id="note-author-name-group" style="display:none;">
+            <label for="note-author-name">Your Name *</label>
+            <input id="note-author-name" type="text" placeholder="e.g. Tito Ramon" />
+          </div>
+          <div class="form-group" id="note-pin-group">
+            <label for="note-author-pin">4-Digit Family PIN *</label>
+            <input id="note-author-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Enter your 4-digit PIN" />
+          </div>
+          <div class="form-group">
+            <label for="note-rel-label">Relationship Tag (optional)</label>
+            <input id="note-rel-label" type="text" placeholder="e.g. Cousin, Tita, Tito, Brother, Apo" />
+          </div>
+          <div class="form-group">
+            <label for="note-message">Message *</label>
+            <textarea id="note-message" class="wall-textarea" required placeholder="Write a birthday wish, family memory, or tribute..."></textarea>
+          </div>
+          <button type="submit" id="note-submit-btn" class="btn-primary full-width">Post Note</button>
+        </form>
       </div>
+    `;
+    document.body.appendChild(modal);
+    document.getElementById("leave-note-form").addEventListener("submit", submitWallNote);
+  }
 
-      <div class="form-group">
-        <label for="NoteAuthorPin">PIN (Required to verify & post) *</label>
-        <input
-          type="password"
-          id="NoteAuthorPin"
-          inputmode="numeric"
-          pattern="[0-9]{4,8}"
-          placeholder="Enter your 4–8 digit PIN"
-          value="${escapeHtml(viewerPin || "")}"
-          required
-          autocomplete="off"
-        />
-      </div>
+  const titleEl = document.getElementById("note-modal-title");
+  const subEl = document.getElementById("note-modal-sub");
+  const targetInput = document.getElementById("note-target-id");
+  const authorSelectGroup = document.getElementById("note-author-select-group");
+  const authorSelect = document.getElementById("note-author-member-select");
+  const authorNameGroup = document.getElementById("note-author-name-group");
+  const authorNameInput = document.getElementById("note-author-name");
+  const pinGroup = document.getElementById("note-pin-group");
+  const pinInput = document.getElementById("note-author-pin");
+  const relInput = document.getElementById("note-rel-label");
+  const msgInput = document.getElementById("note-message");
 
-      <div class="form-group">
-        <label for="NoteMessageInput">Your Message / Memory *</label>
-        <textarea
-          id="NoteMessageInput"
-          class="wall-textarea"
-          placeholder="Write a memory, greeting, or note for ${escapeHtml(targetLabel)}..."
-          required
-        ></textarea>
-      </div>
+  const displayTarget = target.Nickname ? `${target.FullName} (${target.Nickname})` : target.FullName;
+  titleEl.textContent = `Leave a Note for ${target.Nickname || target.FullName}`;
+  subEl.textContent = `Posting to ${displayTarget}'s family wall`;
+  targetInput.value = targetMemberId;
 
-      <div id="note-form-error" style="color:#dc2626; font-size:0.82rem; min-height:18px; margin-bottom:8px;"></div>
+  const sortedMembers = [...allMembers].sort((a, b) => (a.FullName || "").localeCompare(b.FullName || ""));
+  authorSelect.innerHTML =
+    `<option value="">-- Select your name --</option>` +
+    sortedMembers
+      .map(m => {
+        const nick = m.Nickname ? ` (${m.Nickname})` : "";
+        const sel = m.MemberID === viewerId ? "selected" : "";
+        return `<option value="${escapeHtml(m.MemberID)}" ${sel}>${escapeHtml(m.FullName)}${escapeHtml(nick)}</option>`;
+      })
+      .join("");
 
-      <button type="submit" id="post-note-btn" class="btn-primary wall-leave-btn">Post Note to Family Wall</button>
-    </form>
-  `;
-  document.getElementById("profile-overlay").style.display = "flex";
+  if (isAdminMode) {
+    authorSelectGroup.style.display = "none";
+    authorNameGroup.style.display = "flex";
+    authorNameInput.value = "Admin";
+    pinGroup.style.display = "none";
+    pinInput.value = "";
+  } else {
+    authorSelectGroup.style.display = "flex";
+    authorNameGroup.style.display = "none";
+    authorNameInput.value = "";
+    pinGroup.style.display = "flex";
+    pinInput.value = viewerPin || "";
+  }
+
+  relInput.value = "";
+  msgInput.value = "";
+  modal.style.display = "flex";
 }
 
-async function submitWallNote(e, targetMemberId) {
+function closeLeaveNoteModal() {
+  const modal = document.getElementById("leave-note-modal");
+  if (modal) modal.style.display = "none";
+}
+
+async function submitWallNote(e) {
   e.preventDefault();
-  const authorSelect = document.getElementById("NoteAuthorSelect");
-  const pinInput = document.getElementById("NoteAuthorPin");
-  const msgInput = document.getElementById("NoteMessageInput");
-  const errEl = document.getElementById("note-form-error");
-  const btn = document.getElementById("post-note-btn");
+  const btn = document.getElementById("note-submit-btn");
+  const targetMemberId = document.getElementById("note-target-id").value;
+  const authorSelect = document.getElementById("note-author-member-select");
+  const authorNameInput = document.getElementById("note-author-name");
+  const pinInput = document.getElementById("note-author-pin");
+  const relInput = document.getElementById("note-rel-label");
+  const msgInput = document.getElementById("note-message");
 
-  const authorId = (authorSelect?.value || "").trim();
-  const enteredPin = (pinInput?.value || "").trim();
-  const message = (msgInput?.value || "").trim();
+  const message = msgInput.value.trim();
+  const relationshipLabel = relInput.value.trim();
+  if (!message) return;
 
-  if (!authorId) {
-    if (errEl) errEl.textContent = "Please select your name from the list.";
-    return;
-  }
-  if (!enteredPin || !/^[0-9]{4,8}$/.test(enteredPin)) {
-    if (errEl) errEl.textContent = "Please enter your valid 4–8 digit PIN before posting.";
-    return;
-  }
-  if (!message) {
-    if (errEl) errEl.textContent = "Please enter a message or note.";
-    return;
-  }
+  let payload = {
+    action: "addNote",
+    targetMemberId,
+    relationshipLabel,
+    message
+  };
 
-  const authorMember = allMembers.find(m => m.MemberID === authorId);
-  const targetMember = allMembers.find(m => m.MemberID === targetMemberId);
-  const authorDisplayName = authorMember ? (authorMember.FullName || authorMember.Nickname || "") : "";
-  const relLabel = authorMember && targetMember ? getRelationshipLabel(targetMember, authorMember) : "";
-  const formattedRel = relLabel && relLabel !== "relative" ? relLabel : "";
+  if (isAdminMode) {
+    payload.authorId = "ADMIN";
+    payload.authorName = authorNameInput.value.trim() || "Admin";
+    payload.isAdmin = true;
+  } else {
+    const selectedAuthorId = (authorSelect && authorSelect.value) || viewerId;
+    const enteredPin = pinInput ? pinInput.value.trim() : "";
+
+    if (!selectedAuthorId) {
+      alert("Please select your name from the list.");
+      return;
+    }
+    if (!/^\d{4,8}$/.test(enteredPin)) {
+      alert("Please enter your 4-digit family PIN.");
+      return;
+    }
+
+    const authorMember = allMembers.find(m => m.MemberID === selectedAuthorId);
+    payload.authorId = selectedAuthorId;
+    payload.authorName = authorMember ? (authorMember.Nickname || authorMember.FullName) : "Family Member";
+    payload.pin = enteredPin;
+
+    viewerId = selectedAuthorId;
+    viewerPin = enteredPin;
+    persistSessionState();
+    renderViewerSessionBar();
+    renderTree();
+  }
 
   btn.disabled = true;
-  btn.textContent = "Verifying & Posting...";
-  if (errEl) errEl.textContent = "";
+  btn.textContent = "Posting...";
 
   try {
-    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+    const res = await fetch(API_URL, {
       method: "POST",
-      body: JSON.stringify({
-        action: "addWallNote",
-        TargetMemberID: targetMemberId,
-        AuthorMemberID: authorId,
-        AuthorName: authorDisplayName,
-        FullName: authorDisplayName,
-        Nickname: authorMember ? (authorMember.Nickname || "") : "",
-        RelationLabel: formattedRel,
-        Message: message,
-        ProfilePIN: enteredPin,
-        isAdmin: Boolean(isAdmin && adminToken),
-        adminToken: isAdmin && adminToken ? adminToken : ""
-      })
+      body: JSON.stringify(payload)
     });
-    const result = await res.json();
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Failed to post note");
 
-    if ((result.status === "success" || result.ok) && result.note) {
-      allWallNotes.unshift(result.note);
-      markMemberNotesAsRead(targetMemberId);
-      if (!viewerId) {
-        viewerId = authorId;
-        localStorage.setItem("family_tree_me_id", viewerId);
-      }
-      if (viewerId === authorId) {
-        viewerPin = enteredPin;
-        sessionStorage.setItem("family_tree_me_pin", viewerPin);
-      }
-      openProfile(targetMemberId);
-    } else {
-      if (errEl) {
-        errEl.textContent = result.message || result.error || "Could not verify PIN or post note.";
-      }
-    }
+    closeLeaveNoteModal();
+    await loadMemberNotes(targetMemberId);
   } catch (err) {
-    console.error(err);
-    if (errEl) errEl.textContent = "Network error while posting note. Please try again.";
+    alert("Error posting note: " + err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Post Note to Family Wall";
+    btn.textContent = "Post Note";
   }
 }
 
-async function deleteWallNote(noteId, targetMemberId) {
-  const hasAdminAccess = Boolean(isAdmin && adminToken);
-  const confirmed = confirm("Delete this note from the family wall?");
-  if (!confirmed) return;
+async function deleteWallNote(noteId, memberId) {
+  if (!noteId) return;
+  if (!confirm("Delete this note?")) return;
 
   try {
-    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+    const res = await fetch(API_URL, {
       method: "POST",
       body: JSON.stringify({
-        action: "deleteWallNote",
-        NoteID: noteId,
-        ActorMemberID: viewerId,
-        ProfilePIN: viewerPin,
-        isAdmin: hasAdminAccess,
-        adminToken: hasAdminAccess ? adminToken : ""
+        action: "deleteNote",
+        noteId,
+        authorId: isAdminMode ? "ADMIN" : viewerId,
+        pin: isAdminMode ? "" : viewerPin,
+        isAdmin: isAdminMode
       })
     });
-    const result = await res.json();
-    if (result.status === "success" || result.ok) {
-      allWallNotes = allWallNotes.filter(n => n.NoteID !== noteId);
-      openProfile(targetMemberId);
-    } else {
-      alert(result.message || "Could not delete note.");
-    }
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Could not delete note");
+
+    await loadMemberNotes(memberId);
   } catch (err) {
-    console.error(err);
-    alert("Failed to delete note.");
+    alert("Error deleting note: " + err.message);
   }
 }
 
-// ==========================================
-// 6. STEP WIZARD FORM + CLOUDINARY UPLOAD
-// ==========================================
-function toggleDeceasedFields(forceState = null) {
-  const checkbox = document.getElementById("IsDeceased");
-  const wrap = document.getElementById("deceased-details-wrap");
-  if (!checkbox || !wrap) return;
-
-  if (typeof forceState === "boolean") {
-    checkbox.checked = forceState;
+async function setAsMe(memberId) {
+  if (isAdminMode) {
+    viewerId = memberId;
+    persistSessionState();
+    renderViewerSessionBar();
+    renderTree();
+    openProfileDrawer(memberId);
+    return;
   }
-  wrap.style.display = checkbox.checked ? "block" : "none";
+
+  const member = allMembers.find(m => m.MemberID === memberId);
+  const label = member ? (member.Nickname || member.FullName) : "this profile";
+  const enteredPin = window.prompt(`Enter your 4-digit family PIN to set "${label}" as "This is me":`);
+  if (enteredPin === null) return;
+  const cleanPin = String(enteredPin).trim();
+  if (!/^\d{4,8}$/.test(cleanPin)) {
+    alert("Please enter a valid 4-digit PIN.");
+    return;
+  }
+
+  viewerId = memberId;
+  viewerPin = cleanPin;
+  persistSessionState();
+  renderViewerSessionBar();
+  renderTree();
+  openProfileDrawer(memberId);
 }
 
-function showFormStep(step) {
-  currentFormStep = Math.min(Math.max(1, step), TOTAL_FORM_STEPS);
-  const errEl = document.getElementById("wizard-error");
-  if (errEl) errEl.textContent = "";
+// ==========================================
+// 5. SEARCH, PAN & ZOOM
+// ==========================================
+function setupSearch() {
+  const input = document.getElementById("search-input");
+  const resultsEl = document.getElementById("search-results");
+  if (!input || !resultsEl) return;
 
-  document.querySelectorAll("#join-form .form-step").forEach(el => {
-    const s = Number(el.getAttribute("data-step"));
-    el.style.display = s === currentFormStep ? "block" : "none";
+  input.addEventListener("input", () => {
+    const q = input.value.trim().toLowerCase();
+    if (!q) {
+      resultsEl.style.display = "none";
+      resultsEl.innerHTML = "";
+      return;
+    }
+
+    const matches = allMembers.filter(m =>
+      [m.FullName, m.Nickname, m.Hobbies, m.Sports, m.Occupation, m.City]
+        .filter(Boolean)
+        .some(field => String(field).toLowerCase().includes(q))
+    );
+
+    if (!matches.length) {
+      resultsEl.innerHTML = `<div class="search-item">No matching family members</div>`;
+      resultsEl.style.display = "block";
+      return;
+    }
+
+    resultsEl.innerHTML = matches
+      .map(m => {
+        const sub = [m.Nickname ? `"${m.Nickname}"` : "", m.City || "", m.Occupation || ""].filter(Boolean).join(" • ");
+        return `<div class="search-item" onclick="focusMember('${escapeHtml(m.MemberID)}')">
+          <strong>${escapeHtml(m.FullName)}</strong>${sub ? `<br><small style="color:var(--muted);">${escapeHtml(sub)}</small>` : ""}
+        </div>`;
+      })
+      .join("");
+    resultsEl.style.display = "block";
   });
 
-  document.querySelectorAll("#join-form .wizard-step-pill").forEach(pill => {
-    const s = Number(pill.getAttribute("data-step-indicator"));
-    pill.classList.toggle("active", s === currentFormStep);
-    pill.classList.toggle("done", s < currentFormStep);
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".search-wrap")) {
+      resultsEl.style.display = "none";
+    }
+  });
+}
+
+function expandAncestorsForMember(memberId) {
+  let changed = false;
+  let curr = allMembers.find(m => m.MemberID === memberId);
+  const visited = new Set();
+
+  while (curr && curr.RelatedToID && !visited.has(curr.MemberID)) {
+    visited.add(curr.MemberID);
+    const parentId = curr.RelatedToID;
+    if (collapsedBranchIds.has(parentId)) {
+      collapsedBranchIds.delete(parentId);
+      changed = true;
+    }
+    curr = allMembers.find(m => m.MemberID === parentId);
+  }
+
+  return changed;
+}
+
+function focusMember(memberId) {
+  const resultsEl = document.getElementById("search-results");
+  if (resultsEl) resultsEl.style.display = "none";
+
+  const expanded = expandAncestorsForMember(memberId);
+  if (expanded) {
+    renderTree();
+  }
+
+  document.querySelectorAll(".member-card.highlighted").forEach(el => el.classList.remove("highlighted"));
+  const card = document.querySelector(`.member-card[data-member-id="${memberId}"]`);
+  if (card) {
+    card.classList.add("highlighted");
+    card.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+  }
+  openProfileDrawer(memberId);
+}
+
+function setupPanAndZoom() {
+  const viewport = document.getElementById("tree-viewport");
+  if (!viewport) return;
+
+  let isDragging = false;
+  let startX = 0;
+  let startY = 0;
+  let scrollLeft = 0;
+  let scrollTop = 0;
+
+  viewport.addEventListener("mousedown", e => {
+    if (e.target.closest(".member-card") || e.target.closest("button") || e.target.closest("a")) return;
+    isDragging = true;
+    viewport.classList.add("is-dragging");
+    startX = e.pageX - viewport.offsetLeft;
+    startY = e.pageY - viewport.offsetTop;
+    scrollLeft = viewport.scrollLeft;
+    scrollTop = viewport.scrollTop;
+  });
+
+  window.addEventListener("mouseup", () => {
+    isDragging = false;
+    viewport.classList.remove("is-dragging");
+  });
+
+  viewport.addEventListener("mousemove", e => {
+    if (!isDragging) return;
+    e.preventDefault();
+    const x = e.pageX - viewport.offsetLeft;
+    const y = e.pageY - viewport.offsetTop;
+    viewport.scrollLeft = scrollLeft - (x - startX) * 1.2;
+    viewport.scrollTop = scrollTop - (y - startY) * 1.2;
+  });
+}
+
+function setZoom(val) {
+  currentZoom = Math.min(1.5, Math.max(0.6, Number(val.toFixed(2))));
+  const canvas = document.getElementById("tree-canvas");
+  const label = document.getElementById("zoom-label");
+  if (canvas) canvas.style.transform = `scale(${currentZoom})`;
+  if (label) label.textContent = `${Math.round(currentZoom * 100)}%`;
+}
+
+function zoomIn() {
+  setZoom(currentZoom + 0.1);
+}
+
+function zoomOut() {
+  setZoom(currentZoom - 0.1);
+}
+
+function resetZoom() {
+  setZoom(1);
+  const viewport = document.getElementById("tree-viewport");
+  if (viewport) {
+    viewport.scrollTo({ left: 0, top: 0, behavior: "smooth" });
+  }
+}
+
+// ==========================================
+// 6. STEP WIZARD (ADD & EDIT FAMILY MEMBER)
+// ==========================================
+function setWizardStep(step) {
+  const targetStep = Math.min(3, Math.max(1, Number(step) || 1));
+  if (targetStep > 1 && !editingMemberId) {
+    const fullNameInput = document.getElementById("m-fullname");
+    if (fullNameInput && !fullNameInput.value.trim()) {
+      fullNameInput.focus();
+      alert("Please enter the Full Name first before moving to the next step.");
+      return;
+    }
+  }
+
+  currentWizardStep = targetStep;
+
+  document.querySelectorAll(".form-step").forEach(el => {
+    const s = Number(el.getAttribute("data-step"));
+    el.style.display = s === currentWizardStep ? "block" : "none";
+  });
+
+  document.querySelectorAll(".wizard-step-pill").forEach(pill => {
+    const s = Number(pill.getAttribute("data-step-pill"));
+    pill.classList.toggle("active", s === currentWizardStep);
+    pill.classList.toggle("done", s < currentWizardStep);
   });
 
   const prevBtn = document.getElementById("wizard-prev-btn");
   const nextBtn = document.getElementById("wizard-next-btn");
-  const submitBtn = document.getElementById("submit-btn");
+  const submitBtn = document.getElementById("submit-member-btn");
 
-  if (prevBtn) prevBtn.style.display = currentFormStep > 1 ? "inline-flex" : "none";
-  if (nextBtn) nextBtn.style.display = currentFormStep < TOTAL_FORM_STEPS ? "inline-flex" : "none";
-  if (submitBtn) submitBtn.style.display = currentFormStep === TOTAL_FORM_STEPS ? "inline-flex" : "none";
+  if (prevBtn) prevBtn.style.display = currentWizardStep > 1 ? "inline-block" : "none";
+  if (nextBtn) nextBtn.style.display = currentWizardStep < 3 ? "inline-block" : "none";
+  if (submitBtn) submitBtn.style.display = currentWizardStep === 3 ? "inline-block" : "none";
 }
 
-function validateFormStep(step) {
-  const errEl = document.getElementById("wizard-error");
-  const setErr = (msg) => {
-    if (errEl) errEl.textContent = msg;
-    else alert(msg);
-  };
+function nextWizardStep() {
+  setWizardStep(currentWizardStep + 1);
+}
 
-  if (step === 1) {
-    const editId = document.getElementById("EditMemberID")?.value;
-    const existingMember = editId ? allMembers.find(x => x.MemberID === editId) : null;
-    const isRoot = Boolean(existingMember && existingMember.Role === "Root");
-    const relVal = document.getElementById("RelatedToID")?.value || "";
-    if (!isRoot && !relVal) {
-      setErr("Please select a parent or spouse/partner first.");
-      return false;
+function prevWizardStep() {
+  setWizardStep(currentWizardStep - 1);
+}
+
+function populateRelationshipDropdowns(selectedParentId = "", selectedSpouseTargetId = "") {
+  const parentSelect = document.getElementById("m-parent");
+  const spouseSelect = document.getElementById("m-spouse-of");
+
+  const candidates = allMembers.filter(m => m.Role !== "Spouse");
+  const optionsHtml = candidates
+    .map(m => {
+      const nick = m.Nickname ? ` (${m.Nickname})` : "";
+      return `<option value="${escapeHtml(m.MemberID)}">${escapeHtml(m.FullName)}${escapeHtml(nick)} [${escapeHtml(m.Role)}]</option>`;
+    })
+    .join("");
+
+  if (parentSelect) {
+    parentSelect.innerHTML = `<option value="">-- Select parent / branch head --</option>${optionsHtml}`;
+    if (selectedParentId && candidates.some(c => c.MemberID === selectedParentId)) {
+      parentSelect.value = selectedParentId;
     }
   }
-
-  if (step === 2) {
-    const fullName = (document.getElementById("FullName")?.value || "").trim();
-    const nickname = (document.getElementById("Nickname")?.value || "").trim();
-    if (!fullName && !nickname) {
-      setErr("Please enter a Full Name or Nickname.");
-      return false;
+  if (spouseSelect) {
+    spouseSelect.innerHTML = `<option value="">-- Select family member married to --</option>${optionsHtml}`;
+    if (selectedSpouseTargetId && candidates.some(c => c.MemberID === selectedSpouseTargetId)) {
+      spouseSelect.value = selectedSpouseTargetId;
     }
   }
-
-  if (errEl) errEl.textContent = "";
-  return true;
 }
 
-function nextFormStep() {
-  if (!validateFormStep(currentFormStep)) return;
-  showFormStep(currentFormStep + 1);
+function applyDefaultWizardPrefills() {
+  const parentSelect = document.getElementById("m-parent");
+  const orderInput = document.getElementById("m-order");
+  const genderSelect = document.getElementById("m-gender");
+  const cityInput = document.getElementById("m-city");
+  const hobbiesInput = document.getElementById("m-hobbies");
+  const sportsInput = document.getElementById("m-sports");
+
+  if (parentSelect && DEFAULT_PREFILLED_WIZARD.parentId) {
+    const exists = Array.from(parentSelect.options).some(o => o.value === DEFAULT_PREFILLED_WIZARD.parentId);
+    if (exists) parentSelect.value = DEFAULT_PREFILLED_WIZARD.parentId;
+  }
+  if (orderInput && !orderInput.value) orderInput.value = DEFAULT_PREFILLED_WIZARD.birthOrder;
+  if (genderSelect && DEFAULT_PREFILLED_WIZARD.gender) genderSelect.value = DEFAULT_PREFILLED_WIZARD.gender;
+  if (cityInput && !cityInput.value) cityInput.value = DEFAULT_PREFILLED_WIZARD.city;
+  if (hobbiesInput && !hobbiesInput.value) hobbiesInput.value = DEFAULT_PREFILLED_WIZARD.hobbies;
+  if (sportsInput && !sportsInput.value) sportsInput.value = DEFAULT_PREFILLED_WIZARD.sports;
 }
 
-function prevFormStep() {
-  showFormStep(currentFormStep - 1);
+async function openAddMemberModal() {
+  const ok = await enterAdminMode();
+  if (!ok) return;
+
+  editingMemberId = null;
+  const modal = document.getElementById("add-member-modal");
+  const form = document.getElementById("add-member-form");
+  const titleEl = document.getElementById("member-modal-title");
+  const subEl = document.getElementById("member-modal-sub");
+  const submitBtn = document.getElementById("submit-member-btn");
+  const roleToggle = document.getElementById("role-toggle-group");
+
+  if (titleEl) titleEl.textContent = "Join the Family Tree";
+  if (subEl) subEl.textContent = "Complete the 3 quick steps below to add a family member.";
+  if (submitBtn) submitBtn.textContent = "Save to Family Tree";
+  if (roleToggle) roleToggle.style.display = "grid";
+
+  if (form) form.reset();
+  populateRelationshipDropdowns(DEFAULT_PREFILLED_WIZARD.parentId, "");
+  setFormRole("Descendant");
+  applyDefaultWizardPrefills();
+  setWizardStep(1);
+  if (modal) modal.style.display = "flex";
 }
 
-function jumpToFormStep(targetStep) {
-  if (targetStep <= currentFormStep) {
-    showFormStep(targetStep);
+function openEditMemberModal(memberId) {
+  if (!isAdminMode) {
+    alert("Admin access is required to edit family members.");
     return;
   }
-  for (let s = currentFormStep; s < targetStep; s++) {
-    if (!validateFormStep(s)) return;
-  }
-  showFormStep(targetStep);
-}
-
-function populateLineageOptions() {
-  const select = document.getElementById("LineageBranch");
-  if (!select) return;
-
-  const currentVal = select.value;
-  const roots = allMembers.filter(m => m.Role === "Root" || !m.RelatedToID);
-  const rootIds = roots.map(r => r.MemberID);
-  const gen1Children = allMembers
-    .filter(m => m.Role === "Descendant" && rootIds.includes(m.RelatedToID))
-    .sort(compareBirthDates);
-
-  const options = ['<option value="">-- Select whose descendant you are --</option>'];
-  gen1Children.forEach(child => {
-    const label = child.Nickname ? `${child.FullName} (${child.Nickname})` : child.FullName;
-    options.push(`<option value="${child.MemberID}">${label}</option>`);
-  });
-  roots.forEach(r => {
-    const label = r.Nickname ? `${r.FullName} (${r.Nickname}) — Root` : `${r.FullName} — Root`;
-    options.push(`<option value="${r.MemberID}">${label}</option>`);
-  });
-
-  select.innerHTML = options.join("");
-  if (currentVal) select.value = currentVal;
-}
-
-function onLineageBranchChange() {
-  const branchSelect = document.getElementById("LineageBranch");
-  const relSelect = document.getElementById("RelatedToID");
-  if (!branchSelect || !relSelect || !branchSelect.value) return;
-
-  const branchId = branchSelect.value;
-  const branchSpouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === branchId);
-  const parentPool = [branchId, ...branchSpouses.map(s => s.MemberID)];
-  const descendantsInBranch = allMembers.filter(
-    m => m.Role === "Descendant" && (m.MemberID === branchId || parentPool.includes(m.RelatedToID))
-  );
-
-  const validIds = new Set([...parentPool, ...descendantsInBranch.map(d => d.MemberID)]);
-  const candidates = allMembers.filter(m => validIds.has(m.MemberID));
-
-  if (candidates.length) {
-    relSelect.innerHTML = candidates.map(m =>
-      `<option value="${m.MemberID}">${m.FullName} ${m.Nickname ? `(${m.Nickname})` : ''}</option>`
-    ).join("");
-    if (validIds.has(branchId)) relSelect.value = branchId;
-  }
-}
-
-function openJoinForm() {
-  const form = document.getElementById("join-form");
-  if (form) form.reset();
-  document.getElementById("EditMemberID").value = "";
-  document.getElementById("form-heading").textContent = "Join the Family Tree";
-  document.getElementById("form-sub").textContent = "Add yourself or a relative step by step. Sensitive details and PIN are optional.";
-  document.getElementById("photo-label").textContent = "Profile Photo (Optional)";
-  document.getElementById("submit-btn").textContent = "✓ Save to Family Tree";
-  document.getElementById("role-toggle-wrap").style.display = "grid";
-  document.getElementById("relation-group").style.display = "block";
-  document.getElementById("RelatedToID").required = false;
-
-  const passedField = document.getElementById("PassedDate");
-  if (passedField) passedField.value = "";
-  const tributeField = document.getElementById("MemorialNote");
-  if (tributeField) tributeField.value = "";
-  const bioField = document.getElementById("LifeBio");
-  if (bioField) bioField.value = "";
-  const captionField = document.getElementById("PhotoCaption");
-  if (captionField) captionField.value = "";
-  toggleDeceasedFields(false);
-
-  const pinGroup = document.getElementById("pin-group");
-  const pinInput = document.getElementById("MemberPin");
-  const pinLabel = document.querySelector("label[for='MemberPin']");
-  if (pinGroup) pinGroup.style.display = "flex";
-  if (pinLabel) {
-    pinLabel.textContent = "PIN (Optional — 4–8 digits)";
-  }
-  if (pinInput) {
-    pinInput.required = false;
-    pinInput.pattern = "[0-9]{4,8}";
-    pinInput.placeholder = "Optional PIN";
-  }
-
-  setRole("Descendant");
-  filterRelativeDropdown("");
-  showFormStep(1);
-  document.getElementById("form-overlay").style.display = "flex";
-}
-
-function openEditForm(memberId) {
   const m = allMembers.find(x => x.MemberID === memberId);
   if (!m) return;
 
-  document.getElementById("profile-overlay").style.display = "none";
-  document.getElementById("join-form").reset();
+  editingMemberId = memberId;
+  const modal = document.getElementById("add-member-modal");
+  const form = document.getElementById("add-member-form");
+  const titleEl = document.getElementById("member-modal-title");
+  const subEl = document.getElementById("member-modal-sub");
+  const submitBtn = document.getElementById("submit-member-btn");
+  const roleToggle = document.getElementById("role-toggle-group");
 
-  document.getElementById("EditMemberID").value = m.MemberID;
-  document.getElementById("form-heading").textContent = `Edit Profile: ${m.FullName}`;
-  document.getElementById("form-sub").textContent = "Update details step by step. Optional fields can be left blank.";
-  document.getElementById("photo-label").textContent = "Change Photo (Optional)";
-  document.getElementById("submit-btn").textContent = "✓ Save Changes";
+  if (titleEl) titleEl.textContent = `Edit ${m.FullName || "Family Member"}`;
+  if (subEl) subEl.textContent = `Editing profile (${m.MemberID})`;
+  if (submitBtn) submitBtn.textContent = "Update Family Member";
+  if (roleToggle) roleToggle.style.display = "none";
 
-  const lineageGroup = document.getElementById("lineage-group");
-  const lineageSelect = document.getElementById("LineageBranch");
-  if (lineageGroup && lineageSelect) {
-    lineageGroup.style.display = "none";
-    lineageSelect.required = false;
-  }
-
-  if (m.Role === "Root") {
-    document.getElementById("role-toggle-wrap").style.display = "none";
-    document.getElementById("relation-group").style.display = "none";
-    document.getElementById("RelatedToID").required = false;
-  } else {
-    document.getElementById("role-toggle-wrap").style.display = "grid";
-    document.getElementById("relation-group").style.display = "block";
-    document.getElementById("RelatedToID").required = false;
-    setRole(m.Role || "Descendant");
-    filterRelativeDropdown("", m.MemberID);
-    document.getElementById("RelatedToID").value = m.RelatedToID;
-  }
-
-  document.getElementById("FullName").value = m.FullName || "";
-  document.getElementById("Nickname").value = m.Nickname || "";
-  document.getElementById("Gender").value = m.Gender || "Male";
-  document.getElementById("BirthDate").value = formatBirthDate(m.BirthDate);
-  document.getElementById("Occupation").value = m.Occupation || "";
-  document.getElementById("Hobbies").value = m.Hobbies || "";
-  document.getElementById("Sports").value = m.Sports || "";
-  document.getElementById("Phone").value = m.Phone || "";
-  document.getElementById("City").value = m.City || "";
-  document.getElementById("Email").value = m.Email || "";
-
-  const memberDeceased = isDeceased(m);
-  const passedField = document.getElementById("PassedDate");
-  if (passedField) passedField.value = formatBirthDate(getPassedDateRaw(m));
-  const tributeField = document.getElementById("MemorialNote");
-  if (tributeField) tributeField.value = m.MemorialNote || "";
-  const bioField = document.getElementById("LifeBio");
-  if (bioField) bioField.value = m.LifeBio || "";
-  const captionField = document.getElementById("PhotoCaption");
-  if (captionField) captionField.value = m.PhotoCaption || "";
-  toggleDeceasedFields(memberDeceased);
-
-  const pinGroup = document.getElementById("pin-group");
-  const pinField = document.getElementById("MemberPin");
-  const pinLabel = document.querySelector("label[for='MemberPin']");
-  if (pinGroup) pinGroup.style.display = "flex";
-  if (pinLabel) {
-    pinLabel.textContent = "PIN (Optional — 4–8 digits)";
-  }
-  if (pinField) {
-    pinField.required = false;
-    pinField.value = getMemberPin(m);
-  }
-
-  let socials = {};
-  try { socials = JSON.parse(m.Socials || "{}"); } catch (e) {}
-  document.getElementById("SocialFB").value = socials.fb || "";
-  document.getElementById("SocialIG").value = socials.ig || "";
-
-  showFormStep(1);
-  document.getElementById("form-overlay").style.display = "flex";
-}
-
-function setRole(role) {
-  selectedRole = role;
-  const isSpouse = role === "Spouse";
-  const isEdit = Boolean(document.getElementById("EditMemberID")?.value);
-
-  document.getElementById("btn-role-child").classList.toggle("active", !isSpouse);
-  document.getElementById("btn-role-spouse").classList.toggle("active", isSpouse);
-
-  const lineageGroup = document.getElementById("lineage-group");
-  const lineageSelect = document.getElementById("LineageBranch");
-  if (lineageGroup && lineageSelect) {
-    lineageGroup.style.display = !isEdit && !isSpouse ? "flex" : "none";
-    lineageSelect.required = false;
-    if (isSpouse) {
-      lineageSelect.value = "";
-    }
-  }
-
-  document.getElementById("relation-label").textContent = isSpouse
-    ? "Who is your Spouse / Partner in this family? *"
-    : "Who is your Parent in this family? *";
-}
-
-function filterRelativeDropdown(query, excludeId = "") {
-  const select = document.getElementById("RelatedToID");
-  const currentVal = select.value;
-  const q = query.toLowerCase();
-  const filtered = allMembers.filter(m =>
-    m.MemberID !== excludeId &&
-    (m.FullName.toLowerCase().includes(q) || (m.Nickname || "").toLowerCase().includes(q))
+  if (form) form.reset();
+  populateRelationshipDropdowns(
+    m.Role === "Descendant" ? (m.RelatedToID || "") : "",
+    m.Role === "Spouse" ? (m.RelatedToID || "") : ""
   );
-  select.innerHTML = filtered.map(m =>
-    `<option value="${m.MemberID}">${m.FullName} ${m.Nickname ? `(${m.Nickname})` : ''}</option>`
-  ).join("");
-  if (currentVal && filtered.some(m => m.MemberID === currentVal)) {
-    select.value = currentVal;
-  }
+
+  setFormRole(m.Role === "Spouse" ? "Spouse" : "Descendant");
+
+  document.getElementById("m-fullname").value = m.FullName || "";
+  document.getElementById("m-nickname").value = m.Nickname || "";
+  document.getElementById("m-gender").value = m.Gender || "Male";
+  document.getElementById("m-birthdate").value = formatBirthDate(m.BirthDate);
+  document.getElementById("m-order").value = m.BirthOrder || "";
+  document.getElementById("m-phone").value = m.Phone || "";
+  document.getElementById("m-fb").value = m.FacebookURL || "";
+  document.getElementById("m-city").value = m.City || "";
+  document.getElementById("m-occupation").value = m.Occupation || "";
+  document.getElementById("m-hobbies").value = m.Hobbies || "";
+  document.getElementById("m-sports").value = m.Sports || "";
+  document.getElementById("m-photo-url").value = m.PhotoURL || "";
+  document.getElementById("m-bio").value = m.Bio || "";
+
+  setWizardStep(1);
+  if (modal) modal.style.display = "flex";
 }
 
-function populateFormHelpers() {
-  const collectUnique = (field) => {
-    const set = new Set();
-    allMembers.forEach(m => (m[field] || "").split(",").forEach(v => { if (v.trim()) set.add(v.trim()); }));
-    return Array.from(set).slice(0, 8);
-  };
-
-  const renderChips = (elId, inputId, items) => {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    el.innerHTML = items.map(item =>
-      `<button type="button" class="chip-btn" onclick="appendTag('${inputId}', '${item.replace(/'/g, "\\'")}')">+ ${item}</button>`
-    ).join("");
-  };
-
-  renderChips("hobby-chips", "Hobbies", collectUnique("Hobbies"));
-  renderChips("sport-chips", "Sports", collectUnique("Sports"));
+function closeAddMemberModal() {
+  editingMemberId = null;
+  const roleToggle = document.getElementById("role-toggle-group");
+  if (roleToggle) roleToggle.style.display = "grid";
+  const modal = document.getElementById("add-member-modal");
+  if (modal) modal.style.display = "none";
 }
 
-function appendTag(inputId, val) {
+function setFormRole(role) {
+  currentFormRole = role;
+  document.getElementById("role-descendant-btn")?.classList.toggle("active", role === "Descendant");
+  document.getElementById("role-spouse-btn")?.classList.toggle("active", role === "Spouse");
+
+  const parentGroup = document.getElementById("parent-select-group");
+  const spouseGroup = document.getElementById("spouse-select-group");
+  const orderGroup = document.getElementById("birth-order-group");
+
+  if (parentGroup) parentGroup.style.display = role === "Descendant" ? "flex" : "none";
+  if (spouseGroup) spouseGroup.style.display = role === "Spouse" ? "flex" : "none";
+  if (orderGroup) orderGroup.style.display = role === "Descendant" ? "flex" : "none";
+}
+
+function appendChipValue(inputId, chipText) {
   const input = document.getElementById(inputId);
-  const existing = input.value.split(",").map(s => s.trim()).filter(Boolean);
-  if (!existing.some(e => e.toLowerCase() === val.toLowerCase())) {
-    existing.push(val);
-    input.value = existing.join(", ");
+  if (!input) return;
+  const parts = input.value.split(",").map(s => s.trim()).filter(Boolean);
+  if (!parts.some(p => p.toLowerCase() === chipText.toLowerCase())) {
+    parts.push(chipText);
+    input.value = parts.join(", ");
   }
 }
 
-async function uploadToCloudinary(file) {
-  if (!file || CONFIG.CLOUDINARY_CLOUD_NAME === "YOUR_CLOUDINARY_CLOUD_NAME") return "";
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("upload_preset", CONFIG.CLOUDINARY_UPLOAD_PRESET);
-
-  const res = await fetch(`https://api.cloudinary.com/v1_1/${CONFIG.CLOUDINARY_CLOUD_NAME}/image/upload`, {
-    method: "POST",
-    body: formData
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
   });
-  const data = await res.json();
-  return data.secure_url || "";
 }
 
-async function submitMember(e) {
-  e.preventDefault();
-  if (!validateFormStep(1) || !validateFormStep(2)) return;
-
-  const btn = document.getElementById("submit-btn");
-  const editId = document.getElementById("EditMemberID").value;
-  const isEdit = Boolean(editId);
-
-  const fullName = document.getElementById("FullName").value.trim();
-  const nickname = document.getElementById("Nickname").value.trim();
-  if (!fullName && !nickname) {
-    alert("Please enter a Full Name or Nickname before saving.");
-    showFormStep(2);
-    return;
-  }
-
-  const pinInput = document.getElementById("MemberPin");
-  const enteredPin = pinInput ? pinInput.value.trim() : "";
-  if (enteredPin && !/^[0-9]{4,8}$/.test(enteredPin)) {
-    alert("PIN must be 4–8 digits (or leave it blank to skip).");
-    showFormStep(3);
-    return;
-  }
-
-  btn.disabled = true;
-  btn.textContent = isEdit ? "Updating..." : "Saving...";
-
-  await new Promise(resolve => requestAnimationFrame(resolve));
-
-  try {
-    const fileInput = document.getElementById("PhotoFile");
-    const photoUrl = fileInput.files && fileInput.files[0] ? await uploadToCloudinary(fileInput.files[0]) : "";
-    const existingMember = isEdit ? allMembers.find(x => x.MemberID === editId) : null;
-    const lineageInput = document.getElementById("LineageBranch");
-    const deceasedCheckbox = document.getElementById("IsDeceased");
-    const passedInput = document.getElementById("PassedDate");
-    const tributeInput = document.getElementById("MemorialNote");
-    const bioInput = document.getElementById("LifeBio");
-    const captionInput = document.getElementById("PhotoCaption");
-
-    const passedRaw = passedInput ? passedInput.value.trim() : "";
-    const passedFormatted = passedRaw ? formatBirthDate(passedRaw) : "";
-    const memberIsDeceased = Boolean(
-      (deceasedCheckbox && deceasedCheckbox.checked) ||
-      passedFormatted ||
-      (!deceasedCheckbox && !passedInput && existingMember && isDeceased(existingMember))
-    );
-
-    const hasAdminAccess = Boolean(isAdmin && adminToken);
-    const payload = {
-      action: isEdit ? "update" : "create",
-      MemberID: editId,
-      ActorMemberID: viewerId,
-      ProfilePIN: isEdit ? (hasAdminAccess ? "" : viewerPin) : enteredPin,
-      isAdmin: hasAdminAccess,
-      adminToken: hasAdminAccess ? adminToken : "",
-      Role: isEdit && existingMember && existingMember.Role === "Root" ? "Root" : selectedRole,
-      RelatedToID: isEdit && existingMember && existingMember.Role === "Root" ? "" : document.getElementById("RelatedToID").value,
-      LineageBranch: selectedRole === "Descendant" && lineageInput ? lineageInput.value : "",
-      FullName: fullName || nickname,
-      Nickname: nickname,
-      Gender: document.getElementById("Gender").value,
-      BirthDate: formatBirthDate(document.getElementById("BirthDate").value),
-      PassedDate: memberIsDeceased ? passedFormatted : "",
-      IsDeceased: memberIsDeceased,
-      MemorialNote: memberIsDeceased && tributeInput ? tributeInput.value.trim() : "",
-      LifeBio: memberIsDeceased && bioInput ? bioInput.value.trim() : "",
-      PhotoCaption: memberIsDeceased && captionInput ? captionInput.value.trim() : "",
-      PhotoURL: photoUrl,
-      Occupation: document.getElementById("Occupation").value.trim(),
-      Hobbies: document.getElementById("Hobbies").value.trim(),
-      Sports: document.getElementById("Sports").value.trim(),
-      Phone: document.getElementById("Phone").value.trim(),
-      Email: document.getElementById("Email").value.trim(),
-      City: document.getElementById("City").value.trim(),
-      Pin: isEdit ? (enteredPin || getMemberPin(existingMember)) : enteredPin,
-      Socials: {
-        fb: document.getElementById("SocialFB").value.trim(),
-        ig: document.getElementById("SocialIG").value.trim()
-      }
-    };
-
-    const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify(payload)
-    });
-    const result = await res.json();
-
-    if (result.status === "success" || result.ok) {
-      const hasAdminSession = Boolean(isAdmin && adminToken);
-      if (!hasAdminSession) {
-        if (!isEdit && !memberIsDeceased) {
-          viewerId = result.memberId;
-          localStorage.setItem("family_tree_me_id", viewerId);
-          if (enteredPin) {
-            viewerPin = enteredPin;
-            sessionStorage.setItem("family_tree_me_pin", viewerPin);
-          }
-        } else if (isEdit && enteredPin && !memberIsDeceased) {
-          viewerPin = enteredPin;
-          sessionStorage.setItem("family_tree_me_pin", viewerPin);
+async function compressImageFile(file, maxSize = 600, quality = 0.78) {
+  const rawDataUrl = await readFileAsDataUrl(file);
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+      if (width > maxSize || height > maxSize) {
+        if (width > height) {
+          height = Math.round((height * maxSize) / width);
+          width = maxSize;
+        } else {
+          width = Math.round((width * maxSize) / height);
+          height = maxSize;
         }
       }
-      document.getElementById("join-form").reset();
-      toggleDeceasedFields(false);
-      document.getElementById("form-overlay").style.display = "none";
-      await fetchMembers();
-
-      if (!isEdit) {
-        const createdMember = allMembers.find(m => m.MemberID === result.memberId) || {
-          FullName: payload.FullName,
-          Nickname: payload.Nickname
-        };
-        focusMember(result.memberId, false);
-        showWelcomeBanner(createdMember);
-      } else {
-        focusMember(result.memberId, true);
-      }
-    } else {
-      alert("Error: " + (result.message || result.error || "Could not save member."));
-    }
-  } catch (err) {
-    console.error(err);
-    alert("Submission failed. Please try again.");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = isEdit ? "✓ Save Changes" : "✓ Save to Family Tree";
-  }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => resolve(rawDataUrl);
+    img.src = rawDataUrl;
+  });
 }
 
-// ==========================================
-// 7. SEARCH, ZOOM & QR MODAL
-// ==========================================
-function handleSearch(query) {
-  const box = document.getElementById("search-results");
-  const q = query.trim().toLowerCase();
-  if (!q) {
-    box.style.display = "none";
+function setupAddMemberForm() {
+  const form = document.getElementById("add-member-form");
+  if (!form) return;
+
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (!isAdminMode) {
+      alert("Admin access is required to save changes.");
+      return;
+    }
+
+    const submitBtn = document.getElementById("submit-member-btn");
+    const fullName = document.getElementById("m-fullname").value.trim();
+    if (!fullName) {
+      setWizardStep(1);
+      document.getElementById("m-fullname").focus();
+      alert("Full Name is required.");
+      return;
+    }
+
+    const isEditing = Boolean(editingMemberId);
+    const existingMember = isEditing ? allMembers.find(x => x.MemberID === editingMemberId) : null;
+    const effectiveRole = isEditing && existingMember?.Role === "Root"
+      ? "Root"
+      : currentFormRole;
+
+    const relatedToId = effectiveRole === "Root"
+      ? ""
+      : effectiveRole === "Descendant"
+        ? document.getElementById("m-parent").value
+        : document.getElementById("m-spouse-of").value;
+
+    if (effectiveRole !== "Root" && !relatedToId) {
+      setWizardStep(1);
+      alert(effectiveRole === "Descendant" ? "Please choose who this child belongs to." : "Please choose who this spouse is married to.");
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = isEditing ? "Updating..." : "Saving...";
+
+    try {
+      let photoBase64 = "";
+      let photoName = "";
+      const fileInput = document.getElementById("m-photo-file");
+      if (fileInput && fileInput.files && fileInput.files[0]) {
+        const file = fileInput.files[0];
+        photoName = file.name.replace(/\.[^.]+$/, ".jpg");
+        photoBase64 = await compressImageFile(file, 600, 0.78);
+      }
+
+      const payload = {
+        action: isEditing ? "updateMember" : "addMember",
+        memberId: isEditing ? editingMemberId : undefined,
+        fullName,
+        nickname: document.getElementById("m-nickname").value.trim(),
+        gender: document.getElementById("m-gender").value,
+        role: effectiveRole,
+        relatedToId,
+        birthDate: document.getElementById("m-birthdate").value,
+        birthOrder: document.getElementById("m-order").value,
+        phone: document.getElementById("m-phone").value.trim(),
+        facebookUrl: document.getElementById("m-fb").value.trim(),
+        city: document.getElementById("m-city").value.trim(),
+        occupation: document.getElementById("m-occupation").value.trim(),
+        hobbies: document.getElementById("m-hobbies").value.trim(),
+        sports: document.getElementById("m-sports").value.trim(),
+        photoUrl: document.getElementById("m-photo-url").value.trim(),
+        bio: document.getElementById("m-bio").value.trim(),
+        photoBase64,
+        photoName
+      };
+
+      const res = await fetch(API_URL, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "Failed to save member");
+
+      const savedId = isEditing ? editingMemberId : data.memberId;
+      closeAddMemberModal();
+      await loadFamilyTree();
+      if (savedId) focusMember(savedId);
+    } catch (err) {
+      alert("Error saving member: " + err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = isEditing ? "Update Family Member" : "Save to Family Tree";
+    }
+  });
+}
+
+async function deleteMemberRecord(memberId) {
+  if (!isAdminMode) {
+    alert("Admin access is required to delete members.");
     return;
   }
+  const m = allMembers.find(x => x.MemberID === memberId);
+  if (!m) return;
+  if (!confirm(`Delete ${m.FullName} (${memberId}) from the family tree?`)) return;
 
-  const matches = allMembers.filter(m =>
-    [m.FullName, m.Nickname, m.Occupation, m.Hobbies, m.Sports, m.City, m.MemorialNote, m.LifeBio]
-      .some(field => (field || "").toLowerCase().includes(q))
-  );
+  try {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({ action: "deleteMember", memberId })
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Failed to delete member");
 
-  box.innerHTML = matches.length
-    ? matches.map(m => {
-        const deceasedTag = isDeceased(m) ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>` : "";
-        return `<div class="search-item" onclick="selectSearch('${m.MemberID}')"><strong>${escapeHtml(m.FullName)}</strong> ${m.Nickname ? `(${escapeHtml(m.Nickname)})` : ''}${deceasedTag} <span style="color:var(--muted); font-size:0.75rem;">${escapeHtml(m.Occupation || '')}</span></div>`;
-      }).join("")
-    : `<div class="search-item" style="color:var(--muted);">No matches found</div>`;
-  box.style.display = "block";
+    closeProfileDrawer();
+    await loadFamilyTree();
+  } catch (err) {
+    alert("Error deleting member: " + err.message);
+  }
 }
 
-function selectSearch(id) {
-  document.getElementById("search-results").style.display = "none";
-  document.getElementById("search-input").value = "";
-  focusMember(id);
-}
-
-function applyZoom() {
-  const canvas = document.getElementById("tree-canvas");
-  if (canvas) canvas.style.transform = `scale(${currentZoom})`;
-}
-
-function adjustZoom(delta) {
-  currentZoom = Math.min(Math.max(0.45, Number((currentZoom + delta).toFixed(2))), 1.6);
-  applyZoom();
-}
-
-function resetZoom() {
-  currentZoom = 1;
-  applyZoom();
-}
-
+// ==========================================
+// 7. QR CODE MODAL
+// ==========================================
 function openQrModal() {
-  const qrBox = document.getElementById("qrcode-box");
-  qrBox.innerHTML = "";
-  const joinUrl = `${window.location.origin}${window.location.pathname}?action=join`;
-  new QRCode(qrBox, { text: joinUrl, width: 200, height: 200, colorDark: "#2d5a43", colorLight: "#ffffff" });
-  document.getElementById("qr-overlay").style.display = "flex";
+  const modal = document.getElementById("qr-modal");
+  const box = document.getElementById("qrcode-box");
+  const urlLabel = document.getElementById("qr-url-text");
+  if (!modal || !box) return;
+
+  const shareUrl = window.location.href.split("#")[0];
+  if (urlLabel) urlLabel.textContent = shareUrl;
+  box.innerHTML = "";
+
+  if (typeof QRCode !== "undefined") {
+    new QRCode(box, {
+      text: shareUrl,
+      width: 196,
+      height: 196,
+      colorDark: "#1d2d24",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  } else {
+    box.innerHTML = `<p style="font-size:0.85rem;color:var(--muted);">Share link: ${escapeHtml(shareUrl)}</p>`;
+  }
+
+  modal.style.display = "flex";
 }
 
-function closeOverlay(e, id) {
-  if (e.target.id === id) document.getElementById(id).style.display = "none";
+function closeQrModal() {
+  const modal = document.getElementById("qr-modal");
+  if (modal) modal.style.display = "none";
+}
+
+function copyTreeLink() {
+  const shareUrl = window.location.href.split("#")[0];
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(shareUrl).then(() => alert("Family tree link copied!"));
+  } else {
+    prompt("Copy this link:", shareUrl);
+  }
 }
 
 // ==========================================
@@ -2446,6 +1910,226 @@ function calculateAgeYears(birthDateStr) {
     age -= 1;
   }
   return age >= 0 && age <= 130 ? age : null;
+}
+
+function calculateAgeAtDeath(member) {
+  if (!member || !isDeceased(member)) return null;
+  const birthYr = getBirthYear(member.BirthDate);
+  const passedYr = getPassedYear(member);
+  if (birthYr === null || passedYr === null || passedYr < birthYr) return null;
+
+  const birthClean = formatBirthDate(member.BirthDate);
+  const passedClean = formatBirthDate(getPassedDateRaw(member));
+  const bMatch = /^\d{4}-(\d{2})-(\d{2})$/.exec(birthClean);
+  const pMatch = /^\d{4}-(\d{2})-(\d{2})$/.exec(passedClean);
+
+  let age = passedYr - birthYr;
+  if (bMatch && pMatch) {
+    const bMD = `${bMatch[1]}-${bMatch[2]}`;
+    const pMD = `${pMatch[1]}-${pMatch[2]}`;
+    if (pMD < bMD) age -= 1;
+  }
+  return age >= 0 && age <= 130 ? age : null;
+}
+
+function getAgeAtDeathQuestions() {
+  const questions = [];
+  allMembers.forEach(m => {
+    if (!isDeceased(m)) return;
+    const ageAtDeath = calculateAgeAtDeath(m);
+    if (ageAtDeath === null) return;
+
+    const birthYr = getBirthYear(m.BirthDate);
+    const passedYr = getPassedYear(m);
+    const display = m.Nickname ? `${m.FullName} (${m.Nickname})` : m.FullName;
+    const hints = [
+      `<strong>Relative:</strong> ${escapeHtml(display)}`
+    ];
+    if (birthYr) hints.push(`<strong>Born:</strong> ${birthYr}`);
+    if (passedYr) hints.push(`<strong>Passed:</strong> ${passedYr}`);
+
+    questions.push({
+      id: `age-at-death-${m.MemberID}`,
+      mode: "age-at-death",
+      target: m,
+      ageAtDeath,
+      birthYr,
+      passedYr,
+      title: "🎮 Age at Passing",
+      prompt: `How old was ${display} when they passed away?`,
+      hints
+    });
+  });
+  return questions;
+}
+
+function getSpouseQuestions() {
+  const questions = [];
+  const allSpouseNames = Array.from(
+    new Set(
+      allMembers
+        .filter(m => m.Role === "Spouse" || getSpousesOf(m).length > 0)
+        .map(m => m.FullName)
+        .filter(Boolean)
+    )
+  );
+  if (allSpouseNames.length < 4) return questions;
+
+  allMembers.forEach(m => {
+    if (m.Role === "Spouse") return;
+    const spouses = getSpousesOf(m);
+    if (!spouses.length) return;
+    const primarySpouse = spouses[0];
+    const display = m.Nickname ? `${m.FullName} (${m.Nickname})` : m.FullName;
+    const distractors = shuffleArray(
+      allSpouseNames.filter(name => name !== primarySpouse.FullName)
+    ).slice(0, 3);
+    if (distractors.length < 3) return;
+
+    const options = shuffleArray([primarySpouse.FullName, ...distractors]).map((name, idx) => ({
+      id: `spouse-${encodeURIComponent(name)}-${idx}`,
+      label: name
+    }));
+    const correctOpt = options.find(o => o.label === primarySpouse.FullName);
+
+    questions.push({
+      id: `spouse-${m.MemberID}-${primarySpouse.MemberID}`,
+      mode: "spouse",
+      target: m,
+      spouseName: primarySpouse.FullName,
+      correctOptionId: correctOpt.id,
+      options,
+      title: "🎮 Family Match",
+      prompt: `Who is ${display} married to in the family tree?`,
+      hints: [
+        `<strong>Family Member:</strong> ${escapeHtml(display)}`,
+        m.City ? `<strong>Location:</strong> ${escapeHtml(m.City)}` : ""
+      ].filter(Boolean)
+    });
+  });
+
+  return questions;
+}
+
+function getBirthMonthQuestions() {
+  const questions = [];
+  const allMonths = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+
+  allMembers.forEach(m => {
+    const monthName = getBirthMonthName(m.BirthDate);
+    if (!monthName) return;
+
+    const display = m.Nickname ? `${m.FullName} (${m.Nickname})` : m.FullName;
+    const distractors = shuffleArray(allMonths.filter(mo => mo !== monthName)).slice(0, 3);
+    const options = shuffleArray([monthName, ...distractors]).map((mo, idx) => ({
+      id: `bmonth-${encodeURIComponent(mo)}-${idx}`,
+      label: mo
+    }));
+    const correctOpt = options.find(o => o.label === monthName);
+
+    const hints = [`<strong>Relative:</strong> ${escapeHtml(display)}`];
+    if (m.Occupation) hints.push(`<strong>Occupation:</strong> ${escapeHtml(m.Occupation)}`);
+    if (m.City) hints.push(`<strong>Location:</strong> ${escapeHtml(m.City)}`);
+
+    questions.push({
+      id: `bmonth-${m.MemberID}`,
+      mode: "birth-month",
+      target: m,
+      birthMonth: monthName,
+      correctOptionId: correctOpt.id,
+      options,
+      title: "🎮 Birth Month",
+      prompt: `In which month is ${display}'s birthday?`,
+      hints
+    });
+  });
+
+  return questions;
+}
+
+function getHometownQuestions() {
+  const questions = [];
+  const allCities = Array.from(
+    new Set(allMembers.map(m => String(m.City || "").trim()).filter(Boolean))
+  );
+  if (allCities.length < 4) return questions;
+
+  allMembers.forEach(m => {
+    const city = String(m.City || "").trim();
+    if (!city) return;
+
+    const display = m.Nickname ? `${m.FullName} (${m.Nickname})` : m.FullName;
+    const distractors = shuffleArray(allCities.filter(c => c.toLowerCase() !== city.toLowerCase())).slice(0, 3);
+    if (distractors.length < 3) return;
+
+    const options = shuffleArray([city, ...distractors]).map((c, idx) => ({
+      id: `city-${encodeURIComponent(c)}-${idx}`,
+      label: c
+    }));
+    const correctOpt = options.find(o => o.label === city);
+
+    const hints = [`<strong>Relative:</strong> ${escapeHtml(display)}`];
+    if (m.Occupation) hints.push(`<strong>Occupation:</strong> ${escapeHtml(m.Occupation)}`);
+    const hobbies = splitCsvItems(m.Hobbies);
+    if (hobbies.length) hints.push(`<strong>Hobby:</strong> ${escapeHtml(hobbies.join(", "))}`);
+
+    questions.push({
+      id: `city-${m.MemberID}`,
+      mode: "hometown",
+      target: m,
+      cityName: city,
+      correctOptionId: correctOpt.id,
+      options,
+      title: "🎮 Family Place",
+      prompt: `Where is ${display} based in the family directory?`,
+      hints
+    });
+  });
+
+  return questions;
+}
+
+function getRoleTypeQuestions() {
+  const questions = [];
+  const roleChoices = [
+    { key: "Root", label: "Family Root / Elder" },
+    { key: "Descendant", label: "Direct Bernaldez Descendant" },
+    { key: "Spouse", label: "Married / Partner in the Clan" }
+  ];
+
+  allMembers.forEach(m => {
+    const roleKey = m.Role === "Root" || m.Role === "Spouse" || m.Role === "Descendant" ? m.Role : null;
+    if (!roleKey) return;
+
+    const correctChoice = roleChoices.find(r => r.key === roleKey);
+    const display = m.Nickname ? `${m.FullName} (${m.Nickname})` : m.FullName;
+    const options = shuffleArray(roleChoices).map((r, idx) => ({
+      id: `roletype-${r.key}-${idx}`,
+      label: r.label
+    }));
+    const correctOpt = options.find(o => o.label === correctChoice.label);
+
+    const hints = [`<strong>Relative:</strong> ${escapeHtml(display)}`];
+    if (m.City) hints.push(`<strong>Location:</strong> ${escapeHtml(m.City)}`);
+    if (m.Occupation) hints.push(`<strong>Occupation:</strong> ${escapeHtml(m.Occupation)}`);
+
+    questions.push({
+      id: `roletype-${m.MemberID}`,
+      mode: "role-type",
+      target: m,
+      roleLabel: correctChoice.label,
+      correctOptionId: correctOpt.id,
+      options,
+      title: "🎮 Tree Role",
+      prompt: `How does ${display} sit in the Bernaldez family tree?`,
+      hints
+    });
+  });
+
+  return questions;
 }
 
 function getSpousesOf(person) {
@@ -2909,6 +2593,11 @@ function shuffleArray(list) {
 
 function buildSessionQuestionPool() {
   const trickyQs = getTrickyViewerQuestions();
+  const ageAtDeathQs = getAgeAtDeathQuestions();
+  const spouseQs = getSpouseQuestions();
+  const birthMonthQs = getBirthMonthQuestions();
+  const hometownQs = getHometownQuestions();
+  const roleTypeQs = getRoleTypeQuestions();
   const childrenQs = getChildrenCountQuestions();
   const orderQs = getBirthOrderQuestions();
   const gapQs = getSiblingAgeGapQuestions();
@@ -2923,6 +2612,11 @@ function buildSessionQuestionPool() {
     : [];
 
   const buckets = shuffleArray([
+    shuffleArray(ageAtDeathQs),
+    shuffleArray(spouseQs),
+    shuffleArray(birthMonthQs),
+    shuffleArray(hometownQs),
+    shuffleArray(roleTypeQs),
     shuffleArray(trickyQs),
     shuffleArray(gapQs),
     shuffleArray(childrenQs),
@@ -2981,9 +2675,12 @@ function renderGameCompleteScreen(container) {
   const totalPlayed = gameState.round;
   container.innerHTML = `
     <div class="game-header">
-      <div>
+      <div class="game-title-block">
         <h2 style="margin:0;">🏆 Trivia Complete!</h2>
-        <div class="modal-sub" style="margin:2px 0 0;">You finished all ${totalPlayed} non-repeating questions</div>
+        <div class="game-question-block">
+          <div class="game-round-label">Session Finished</div>
+          <div class="game-question-prompt">You finished all ${totalPlayed} non-repeating questions.</div>
+        </div>
       </div>
       <div class="game-stats">
         <span class="game-pill">⭐ ${gameState.score} pts</span>
@@ -3004,6 +2701,55 @@ function renderGameCompleteScreen(container) {
       <button type="button" class="btn-secondary" onclick="closeFamilyGame()">Back to Tree</button>
       <button type="button" class="btn-primary" onclick="openFamilyGame()">🔄 Play 10 New Questions</button>
     </div>
+  `;
+}
+
+function renderQuestionHeader(title, roundLabel, promptText) {
+  return `
+    <div class="game-header">
+      <div class="game-title-block">
+        <h2 style="margin:0;">${title}</h2>
+        <div class="game-question-block">
+          <div class="game-round-label">${escapeHtml(roundLabel)}</div>
+          <div class="game-question-prompt">${escapeHtml(promptText)}</div>
+        </div>
+      </div>
+      <div class="game-stats">
+        <span class="game-pill">⭐ ${gameState.score} pts</span>
+        <span class="game-pill">🔥 ${gameState.streak}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderChoiceQuestionCard(container, nextQ, roundLabel, extraMeta = {}) {
+  gameState.currentTarget = {
+    ...nextQ.target,
+    _gameMode: nextQ.mode,
+    _correctOptionId: nextQ.correctOptionId,
+    ...extraMeta
+  };
+  gameState.options = nextQ.options;
+
+  container.innerHTML = `
+    ${renderQuestionHeader(nextQ.title, roundLabel, nextQ.prompt)}
+
+    <div class="clue-box">
+      <div class="section-label" style="margin-top:0;">Clues</div>
+      <ul class="clue-list">
+        ${nextQ.hints.map(h => `<li>${h}</li>`).join("")}
+      </ul>
+    </div>
+
+    <div class="game-options">
+      ${nextQ.options.map(opt => `
+        <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
+          <span><strong>${escapeHtml(opt.label)}</strong></span>
+          <span class="game-opt-arrow">→</span>
+        </button>
+      `).join("")}
+    </div>
+    <div id="game-feedback" class="game-feedback" style="display:none;"></div>
   `;
 }
 
@@ -3036,6 +2782,65 @@ function startNextGameRound() {
 
   const roundLabel = `Round ${gameState.round} of ${gameState.maxRounds}`;
 
+  if (nextQ.mode === "age-at-death") {
+    gameState.currentTarget = {
+      ...nextQ.target,
+      _gameMode: "age-at-death",
+      _correctAgeAtDeath: nextQ.ageAtDeath
+    };
+    gameState.options = buildAgeOptions(nextQ.ageAtDeath);
+
+    container.innerHTML = `
+      ${renderQuestionHeader(nextQ.title, roundLabel, nextQ.prompt)}
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Memorial Clues</div>
+        <ul class="clue-list">
+          ${nextQ.hints.map(h => `<li>${h}</li>`).join("")}
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${gameState.options.map(opt => `
+          <button type="button" class="game-option-btn" data-option-id="${opt.id}" onclick="submitGameGuess('${opt.id}')">
+            <span><strong>${escapeHtml(opt.label)}</strong></span>
+            <span class="game-opt-arrow">→</span>
+          </button>
+        `).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
+
+  if (nextQ.mode === "spouse") {
+    renderChoiceQuestionCard(container, nextQ, roundLabel, {
+      _spouseName: nextQ.spouseName
+    });
+    return;
+  }
+
+  if (nextQ.mode === "birth-month") {
+    renderChoiceQuestionCard(container, nextQ, roundLabel, {
+      _birthMonth: nextQ.birthMonth
+    });
+    return;
+  }
+
+  if (nextQ.mode === "hometown") {
+    renderChoiceQuestionCard(container, nextQ, roundLabel, {
+      _cityName: nextQ.cityName
+    });
+    return;
+  }
+
+  if (nextQ.mode === "role-type") {
+    renderChoiceQuestionCard(container, nextQ, roundLabel, {
+      _roleLabel: nextQ.roleLabel
+    });
+    return;
+  }
+
   if (nextQ.mode === "birth-year") {
     gameState.currentTarget = {
       ...nextQ.target,
@@ -3045,16 +2850,7 @@ function startNextGameRound() {
     gameState.options = nextQ.options;
 
     container.innerHTML = `
-      <div class="game-header">
-        <div>
-          <h2 style="margin:0;">${nextQ.title}</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
-        </div>
-        <div class="game-stats">
-          <span class="game-pill">⭐ ${gameState.score} pts</span>
-          <span class="game-pill">🔥 ${gameState.streak}</span>
-        </div>
-      </div>
+      ${renderQuestionHeader(nextQ.title, roundLabel, nextQ.prompt)}
 
       <div class="clue-box">
         <div class="section-label" style="margin-top:0;">Hint</div>
@@ -3085,16 +2881,7 @@ function startNextGameRound() {
     gameState.options = buildAgeOptions(nextQ.age);
 
     container.innerHTML = `
-      <div class="game-header">
-        <div>
-          <h2 style="margin:0;">${nextQ.title}</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
-        </div>
-        <div class="game-stats">
-          <span class="game-pill">⭐ ${gameState.score} pts</span>
-          <span class="game-pill">🔥 ${gameState.streak}</span>
-        </div>
-      </div>
+      ${renderQuestionHeader(nextQ.title, roundLabel, nextQ.prompt)}
 
       <div class="clue-box">
         <div class="section-label" style="margin-top:0;">Hint</div>
@@ -3127,16 +2914,7 @@ function startNextGameRound() {
     gameState.options = buildGapOptions(nextQ.yearGap);
 
     container.innerHTML = `
-      <div class="game-header">
-        <div>
-          <h2 style="margin:0;">🎮 Sibling Year Gap</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
-        </div>
-        <div class="game-stats">
-          <span class="game-pill">⭐ ${gameState.score} pts</span>
-          <span class="game-pill">🔥 ${gameState.streak}</span>
-        </div>
-      </div>
+      ${renderQuestionHeader("🎮 Sibling Year Gap", roundLabel, nextQ.prompt)}
 
       <div class="clue-box">
         <div class="section-label" style="margin-top:0;">Clues</div>
@@ -3170,16 +2948,7 @@ function startNextGameRound() {
     gameState.options = buildNumberOptions(nextQ.count);
 
     container.innerHTML = `
-      <div class="game-header">
-        <div>
-          <h2 style="margin:0;">🎮 Children Count</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
-        </div>
-        <div class="game-stats">
-          <span class="game-pill">⭐ ${gameState.score} pts</span>
-          <span class="game-pill">🔥 ${gameState.streak}</span>
-        </div>
-      </div>
+      ${renderQuestionHeader("🎮 Children Count", roundLabel, nextQ.prompt)}
 
       <div class="clue-box">
         <div class="section-label" style="margin-top:0;">Context</div>
@@ -3218,16 +2987,7 @@ function startNextGameRound() {
     const bdayMonthDay = formatMonthDay(nextQ.target.BirthDate);
 
     container.innerHTML = `
-      <div class="game-header">
-        <div>
-          <h2 style="margin:0;">🎮 Birth Order</h2>
-          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
-        </div>
-        <div class="game-stats">
-          <span class="game-pill">⭐ ${gameState.score} pts</span>
-          <span class="game-pill">🔥 ${gameState.streak}</span>
-        </div>
-      </div>
+      ${renderQuestionHeader("🎮 Birth Order", roundLabel, nextQ.prompt)}
 
       <div class="clue-box">
         <div class="section-label" style="margin-top:0;">Clues</div>
@@ -3262,16 +3022,7 @@ function startNextGameRound() {
   const clues = shuffleArray(buildCluesForMember(target)).slice(0, 4);
 
   container.innerHTML = `
-    <div class="game-header">
-      <div>
-        <h2 style="margin:0;">🎮 Guess the Relative</h2>
-        <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • Pick who matches the clues</div>
-      </div>
-      <div class="game-stats">
-        <span class="game-pill">⭐ ${gameState.score} pts</span>
-        <span class="game-pill">🔥 ${gameState.streak}</span>
-      </div>
-    </div>
+    ${renderQuestionHeader("🎮 Guess the Relative", roundLabel, "Pick who matches the clues below.")}
 
     <div class="clue-box">
       <div class="section-label" style="margin-top:0;">Clues</div>
@@ -3310,10 +3061,19 @@ function submitGameGuess(chosenId) {
 
   let correctOptionId = target.MemberID;
   if (mode === "age") correctOptionId = `age-${target._correctAge}`;
+  if (mode === "age-at-death") correctOptionId = `age-${target._correctAgeAtDeath}`;
   if (mode === "birth-year") correctOptionId = `yr-${target._correctBirthYear}`;
   if (mode === "sibling-gap") correctOptionId = `gap-${target._correctGap}`;
   if (mode === "children-count") correctOptionId = `count-${target._correctCount}`;
-  if (mode === "birth-order") correctOptionId = target._correctOptionId;
+  if (
+    mode === "birth-order" ||
+    mode === "spouse" ||
+    mode === "birth-month" ||
+    mode === "hometown" ||
+    mode === "role-type"
+  ) {
+    correctOptionId = target._correctOptionId;
+  }
 
   const isCorrect = chosenId === correctOptionId;
 
@@ -3339,7 +3099,27 @@ function submitGameGuess(chosenId) {
     const label = target.Nickname ? `${target.FullName} (${target.Nickname})` : target.FullName;
     let message = "";
 
-    if (mode === "age") {
+    if (mode === "age-at-death") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(label)} was <strong>${target._correctAgeAtDeath} years old</strong> when they passed away.`
+        : `<strong>Not quite!</strong> ${escapeHtml(label)} was <strong>${target._correctAgeAtDeath} years old</strong> when they passed away.`;
+    } else if (mode === "spouse") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(label)} is married to <strong>${escapeHtml(target._spouseName)}</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(label)} is married to <strong>${escapeHtml(target._spouseName)}</strong>.`;
+    } else if (mode === "birth-month") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(label)}'s birthday is in <strong>${escapeHtml(target._birthMonth)}</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(label)}'s birthday is in <strong>${escapeHtml(target._birthMonth)}</strong>.`;
+    } else if (mode === "hometown") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(label)} is in <strong>${escapeHtml(target._cityName)}</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(label)} is in <strong>${escapeHtml(target._cityName)}</strong>.`;
+    } else if (mode === "role-type") {
+      message = isCorrect
+        ? `<strong>Spot on!</strong> ${escapeHtml(label)} is a <strong>${escapeHtml(target._roleLabel)}</strong>.`
+        : `<strong>Not quite!</strong> ${escapeHtml(label)} is a <strong>${escapeHtml(target._roleLabel)}</strong>.`;
+    } else if (mode === "age") {
       message = isCorrect
         ? `<strong>Spot on!</strong> ${escapeHtml(label)} is <strong>${target._correctAge} years old</strong>.`
         : `<strong>Not quite!</strong> ${escapeHtml(label)} is <strong>${target._correctAge} years old</strong>.`;
@@ -3384,22 +3164,17 @@ function submitGameGuess(chosenId) {
 
 function locateGameWinnerOnTree(memberId) {
   closeFamilyGame();
-  focusMember(memberId, true);
+  focusMember(memberId);
 }
 
-function openPhotoLightbox(photoUrl, captionText) {
-  if (!photoUrl) return;
-  let box = document.getElementById("photo-lightbox");
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "photo-lightbox";
-    box.className = "photo-lightbox-overlay";
-    box.onclick = () => { box.style.display = "none"; };
-    document.body.appendChild(box);
-  }
-  box.innerHTML = `
-    <img src="${escapeHtml(photoUrl)}" class="photo-lightbox-img" alt="${escapeHtml(captionText || "Family Photo")}" />
-    ${captionText ? `<div class="photo-lightbox-caption">${escapeHtml(captionText)}</div>` : ""}
-  `;
-  box.style.display = "flex";
+// ==========================================
+// 9. UTILITIES
+// ==========================================
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
