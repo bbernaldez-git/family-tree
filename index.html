@@ -8,21 +8,16 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
-  <header class="topbar banner-header">
-    <div class="banner-header-inner">
-      <div class="banner-art-wrap">
-        <img
-          src="clan-banner.jpg"
-          alt="PRIMOTIVO MONICA BERNALDEZ CLAN — PRIMOBER"
-          class="banner-header-img"
-        />
-      </div>
-      <div class="header-actions banner-actions">
-        <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Trivia</button>
-        <button type="button" class="btn-secondary" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle light/dark mode" aria-label="Toggle light/dark mode">🌙</button>
-        <button type="button" class="btn-secondary" onclick="openQrModal()">📱 QR Code</button>
-        <button type="button" class="btn-primary" onclick="openJoinForm()">+ Join Tree</button>
-      </div>
+  <header class="topbar">
+    <div class="brand">
+      <span class="tree-icon">🌳</span>
+      <span id="header-title">Family Tree</span>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Trivia</button>
+      <button type="button" class="btn-secondary" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle light/dark mode" aria-label="Toggle light/dark mode">🌙</button>
+      <button type="button" class="btn-secondary" onclick="openQrModal()">📱 QR Code</button>
+      <button type="button" class="btn-primary" onclick="openJoinForm()">+ Join Tree</button>
     </div>
   </header>
 
