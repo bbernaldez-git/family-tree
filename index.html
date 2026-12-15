@@ -21,6 +21,15 @@
     </div>
   </header>
 
+  <!-- "Did You Know?" Banner -->
+  <div id="dyk-banner" class="dyk-banner" style="display:none;">
+    <div id="dyk-text"></div>
+    <div class="dyk-controls">
+      <button type="button" onclick="generateDidYouKnow()" title="Another fact">↻</button>
+      <button type="button" onclick="document.getElementById('dyk-banner').style.display='none'" title="Dismiss">×</button>
+    </div>
+  </div>
+
   <!-- Search Bar -->
   <div class="search-wrap">
     <input
@@ -31,6 +40,13 @@
       autocomplete="off"
     />
     <div id="search-results" class="search-results" style="display:none;"></div>
+  </div>
+
+  <!-- Living / Memorial Filter Bar -->
+  <div class="tree-filter-bar" id="tree-filter-bar" role="group" aria-label="Filter family members">
+    <button type="button" class="filter-pill active" data-filter="all" onclick="setTreeFilter('all')">All</button>
+    <button type="button" class="filter-pill" data-filter="living" onclick="setTreeFilter('living')">Living</button>
+    <button type="button" class="filter-pill" data-filter="deceased" onclick="setTreeFilter('deceased')">🕊️ In Loving Memory</button>
   </div>
 
   <!-- Loading Indicator -->
