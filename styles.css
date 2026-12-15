@@ -293,7 +293,7 @@ button {
 }
 
 /* ==========================================
-   5. TREE VIEWPORT, BOTANICAL BACKDROP & CARDS
+   5. TREE VIEWPORT, CONNECTOR LINES & CARDS
    ========================================== */
 .tree-viewport {
   position: relative;
@@ -333,7 +333,7 @@ button {
   position: relative;
   display: inline-flex;
   justify-content: center;
-  padding-top: 72px;
+  padding-top: 64px;
   margin: 0;
 }
 
@@ -369,10 +369,10 @@ button {
 .tree-root ul ul::before {
   content: "";
   position: absolute;
-  top: -24px;
+  top: 0;
   left: 50%;
   width: 2px;
-  height: 35px;
+  height: 32px;
   background: var(--line);
   transform: translateX(-50%);
 }
@@ -381,9 +381,9 @@ button {
 .tree-root ul li::after {
   content: "";
   position: absolute;
-  top: 10px;
+  top: 32px;
   width: calc(50% + 20px);
-  height: 22px;
+  height: 32px;
   border-top: 2px solid var(--line);
 }
 
@@ -397,7 +397,7 @@ button {
 }
 
 .tree-root ul li:only-child {
-  padding-top: 72px;
+  padding-top: 64px;
 }
 
 .tree-root ul li:only-child::before {
@@ -406,9 +406,9 @@ button {
 
 .tree-root ul li:only-child::after {
   left: 50%;
-  top: -24px;
+  top: 0;
   width: 0;
-  height: 56px;
+  height: 64px;
   border-top: none;
   border-left: 2px solid var(--line);
   transform: translateX(-50%);
@@ -440,30 +440,30 @@ button {
   position: relative;
   display: inline-flex;
   flex-direction: row;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   gap: 0;
-  margin: 10px auto 0;
+  margin: 0 auto;
 }
 
 .couple-group.has-children {
-  padding-bottom: 18px;
+  padding-bottom: 20px;
 }
 
 .couple-group.is-branch-expanded:has(+ ul)::after {
   content: "";
   position: absolute;
-  bottom: -48px;
+  bottom: -64px;
   left: 50%;
   width: 2px;
-  height: 48px;
+  height: 64px;
   background: var(--line);
   transform: translateX(-50%);
 }
 
 .branch-toggle-btn {
   position: absolute;
-  bottom: -10px;
+  bottom: -11px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
@@ -495,6 +495,7 @@ button {
 
 .couple-link {
   position: relative;
+  align-self: center;
   width: 24px;
   min-width: 24px;
   height: 2px;
@@ -506,7 +507,12 @@ button {
 
 .member-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
   width: 172px;
+  min-height: 178px;
   padding: 18px 12px 13px;
   background: var(--surface);
   border: 1.5px solid var(--border);
@@ -604,7 +610,8 @@ button {
 }
 
 .memorial-chip {
-  margin-top: 6px;
+  margin-top: auto;
+  padding-top: 4px;
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
@@ -631,6 +638,7 @@ button {
   object-position: center top;
   border: 2.5px solid var(--surface);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+  flex-shrink: 0;
 }
 
 .member-card.is-deceased .avatar {
@@ -1086,6 +1094,36 @@ button.wizard-step-pill.done {
   margin-bottom: 14px;
 }
 
+.game-title-block {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.game-question-block {
+  text-align: left;
+  margin: 6px 0 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.game-round-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 2px;
+}
+
+.game-question-prompt {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.42;
+}
+
 .game-stats {
   display: inline-flex;
   align-items: center;
@@ -1282,7 +1320,9 @@ button.wizard-step-pill.done {
 
   .tree-root ul li::before,
   .tree-root ul li::after {
+    top: 32px;
     width: calc(50% + 14px);
+    height: 32px;
   }
 
   .couple-link {
@@ -1293,6 +1333,7 @@ button.wizard-step-pill.done {
 
   .member-card {
     width: 152px;
+    min-height: 168px;
     padding: 15px 8px 11px;
   }
 
