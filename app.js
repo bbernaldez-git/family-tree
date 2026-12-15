@@ -1,7 +1,7 @@
 // ==========================================
 // 1. CONFIGURATION & APPLICATION STATE
 // ==========================================
-const API_URL = "https://script.google.com/macros/s/AKfycbw1Mr9rcVp9PzEjFv90-fYzIHO6JeKoMf_krsIaQrdg3wN3LfHi0SreqDFNkXDFk4JNZQ/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbx0TUg36lYtFyYuJfeC-z87BEUGpdVMcnrK7nNRKL9_TXM7nAIzsdUmrP6788So07DW4Q/exec";
 
 const VIEWER_STORAGE_KEY = "primober_viewer_id_v1";
 const VIEWER_PIN_KEY = "primober_viewer_pin_v1";
@@ -57,6 +57,28 @@ function isApiSuccess(data) {
 function getApiError(data, fallback = "Request failed") {
   if (!data) return fallback;
   return data.error || data.message || fallback;
+}
+
+function normalizeMemberRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const m = { ...raw };
+  m.MemberID = String(m.MemberID ?? m.memberId ?? m.ID ?? "").trim();
+  m.Role = String(m.Role ?? m.role ?? "").trim();
+  m.RelatedToID = String(m.RelatedToID ?? m.relatedToId ?? m.ParentID ?? "").trim();
+  m.FullName = String(m.FullName ?? m.fullName ?? m.Name ?? "").trim();
+  m.Nickname = String(m.Nickname ?? m.NickName ?? m.nickname ?? "").trim();
+  m.Gender = String(m.Gender ?? m.gender ?? "").trim();
+  m.BirthDate = m.BirthDate ?? m.birthDate ?? "";
+  m.BirthOrder = m.BirthOrder ?? m.birthOrder ?? "";
+  m.Phone = String(m.Phone ?? m.phone ?? "").trim();
+  m.FacebookURL = String(m.FacebookURL ?? m.facebookUrl ?? m.Facebook ?? "").trim();
+  m.City = String(m.City ?? m.city ?? "").trim();
+  m.Occupation = String(m.Occupation ?? m.occupation ?? "").trim();
+  m.Hobbies = String(m.Hobbies ?? m.hobbies ?? "").trim();
+  m.Sports = String(m.Sports ?? m.sports ?? "").trim();
+  m.PhotoURL = String(m.PhotoURL ?? m.photoUrl ?? m.Photo ?? "").trim();
+  m.Bio = String(m.Bio ?? m.bio ?? "").trim();
+  return m.MemberID ? m : null;
 }
 
 function normalizeWallNote(n) {
@@ -469,9 +491,35 @@ function clearViewerSelection() {
 // ==========================================
 // 3. DATA LOADING & TREE HIERARCHY
 // ==========================================
+function ensureTreeRenderHost() {
+  const canvas = document.getElementById("tree-canvas");
+  let container = document.getElementById("tree-container");
+
+  if (!container && canvas) {
+    container = document.createElement("div");
+    container.id = "tree-container";
+    canvas.appendChild(container);
+  }
+
+  if (canvas) {
+    const cs = window.getComputedStyle(canvas);
+    if (cs.display === "none") canvas.style.display = "block";
+    if (parseFloat(cs.opacity) === 0) canvas.style.opacity = "1";
+  }
+
+  if (container) {
+    const cs = window.getComputedStyle(container);
+    if (cs.display === "none") container.style.display = "block";
+    if (parseFloat(cs.opacity) === 0) container.style.opacity = "1";
+    if (!container.style.minHeight) container.style.minHeight = "240px";
+  }
+
+  return container;
+}
+
 async function loadFamilyTree() {
   const loader = document.getElementById("loader");
-  const container = document.getElementById("tree-container");
+  const container = ensureTreeRenderHost();
   if (loader) loader.style.display = "block";
   if (container) container.innerHTML = "";
 
@@ -480,7 +528,8 @@ async function loadFamilyTree() {
     const data = await res.json();
     if (!isApiSuccess(data)) throw new Error(getApiError(data, "Failed to load family tree"));
 
-    allMembers = Array.isArray(data.members) ? data.members : [];
+    const list = Array.isArray(data.members) ? data.members : [];
+    allMembers = list.map(normalizeMemberRecord).filter(Boolean);
     if (loader) loader.style.display = "none";
     renderViewerSessionBar();
     renderTree();
@@ -494,12 +543,12 @@ async function loadFamilyTree() {
 }
 
 function getSpousesFor(memberId) {
-  return allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === memberId);
+  return allMembers.filter(m => String(m.Role).toLowerCase() === "spouse" && String(m.RelatedToID) === String(memberId));
 }
 
 function getDirectChildrenOf(parentId) {
   return allMembers
-    .filter(m => m.Role === "Descendant" && m.RelatedToID === parentId)
+    .filter(m => String(m.Role).toLowerCase() === "descendant" && String(m.RelatedToID) === String(parentId))
     .sort((a, b) => {
       const orderA = Number(a.BirthOrder) || 999;
       const orderB = Number(b.BirthOrder) || 999;
@@ -536,10 +585,13 @@ function toggleBranchCollapse(event, memberId) {
 
 function renderTree(options = {}) {
   const { animateBranchId = null } = options;
-  const container = document.getElementById("tree-container");
+  const container = ensureTreeRenderHost();
   if (!container) return;
 
-  const roots = allMembers.filter(m => m.Role === "Root" || (!m.RelatedToID && m.Role !== "Spouse"));
+  const roots = allMembers.filter(
+    m => String(m.Role || "").trim().toLowerCase() === "root" ||
+      (!String(m.RelatedToID || "").trim() && String(m.Role || "").trim().toLowerCase() !== "spouse")
+  );
   if (!roots.length) {
     container.innerHTML = `<p style="padding:24px;color:var(--muted);">No root family member found yet.</p>`;
     return;
@@ -675,7 +727,7 @@ function createMemberCard(member, depth = 1) {
   }
   card.onclick = () => openProfileDrawer(member.MemberID);
 
-  if (member.Role === "Descendant" && member.BirthOrder) {
+  if (String(member.Role || "").toLowerCase() === "descendant" && member.BirthOrder) {
     const badge = document.createElement("span");
     const orderNum = Number(member.BirthOrder);
     const isBunso = String(member.IsBunso || "").toUpperCase() === "TRUE";
@@ -817,9 +869,9 @@ function formatMonthDay(birthDateStr) {
 
 function getPrimitivoMember() {
   return (
-    allMembers.find(m => m.MemberID === "M001") ||
+    allMembers.find(m => m.MemberID === "M001" || m.MemberID === "P001") ||
     allMembers.find(m => /primitivo/i.test(String(m.FullName || ""))) ||
-    allMembers.find(m => m.Role === "Root") ||
+    allMembers.find(m => String(m.Role).toLowerCase() === "root") ||
     null
   );
 }
@@ -1578,7 +1630,7 @@ function populateRelationshipDropdowns(selectedParentId = "", selectedSpouseTarg
   const parentSelect = document.getElementById("m-parent");
   const spouseSelect = document.getElementById("m-spouse-of");
 
-  const candidates = allMembers.filter(m => m.Role !== "Spouse");
+  const candidates = allMembers.filter(m => String(m.Role).toLowerCase() !== "spouse");
   const optionsHtml = candidates
     .map(m => {
       const nick = m.Nickname ? ` (${m.Nickname})` : "";
@@ -1667,11 +1719,11 @@ function openEditMemberModal(memberId) {
 
   if (form) form.reset();
   populateRelationshipDropdowns(
-    m.Role === "Descendant" ? (m.RelatedToID || "") : "",
-    m.Role === "Spouse" ? (m.RelatedToID || "") : ""
+    String(m.Role).toLowerCase() === "descendant" ? (m.RelatedToID || "") : "",
+    String(m.Role).toLowerCase() === "spouse" ? (m.RelatedToID || "") : ""
   );
 
-  setFormRole(m.Role === "Spouse" ? "Spouse" : "Descendant");
+  setFormRole(String(m.Role).toLowerCase() === "spouse" ? "Spouse" : "Descendant");
 
   document.getElementById("m-fullname").value = m.FullName || "";
   document.getElementById("m-nickname").value = m.Nickname || "";
@@ -1781,7 +1833,7 @@ function setupAddMemberForm() {
 
     const isEditing = Boolean(editingMemberId);
     const existingMember = isEditing ? allMembers.find(x => x.MemberID === editingMemberId) : null;
-    const effectiveRole = isEditing && existingMember?.Role === "Root"
+    const effectiveRole = isEditing && String(existingMember?.Role).toLowerCase() === "root"
       ? "Root"
       : currentFormRole;
 
@@ -2019,7 +2071,7 @@ function getSpouseQuestions() {
   const allSpouseNames = Array.from(
     new Set(
       allMembers
-        .filter(m => m.Role === "Spouse" || getSpousesOf(m).length > 0)
+        .filter(m => String(m.Role).toLowerCase() === "spouse" || getSpousesOf(m).length > 0)
         .map(m => m.FullName)
         .filter(Boolean)
     )
@@ -2027,7 +2079,7 @@ function getSpouseQuestions() {
   if (allSpouseNames.length < 4) return questions;
 
   allMembers.forEach(m => {
-    if (m.Role === "Spouse") return;
+    if (String(m.Role).toLowerCase() === "spouse") return;
     const spouses = getSpousesOf(m);
     if (!spouses.length) return;
     const primarySpouse = spouses[0];
@@ -2152,7 +2204,8 @@ function getRoleTypeQuestions() {
   ];
 
   allMembers.forEach(m => {
-    const roleKey = m.Role === "Root" || m.Role === "Spouse" || m.Role === "Descendant" ? m.Role : null;
+    const lower = String(m.Role || "").toLowerCase();
+    const roleKey = lower === "root" ? "Root" : lower === "spouse" ? "Spouse" : lower === "descendant" ? "Descendant" : null;
     if (!roleKey) return;
 
     const correctChoice = roleChoices.find(r => r.key === roleKey);
@@ -2185,25 +2238,25 @@ function getRoleTypeQuestions() {
 
 function getSpousesOf(person) {
   if (!person) return [];
-  if (person.Role === "Spouse" && person.RelatedToID) {
+  if (String(person.Role).toLowerCase() === "spouse" && person.RelatedToID) {
     const primary = allMembers.find(m => m.MemberID === person.RelatedToID);
     const coSpouses = allMembers.filter(
-      m => m.Role === "Spouse" && m.RelatedToID === person.RelatedToID && m.MemberID !== person.MemberID
+      m => String(m.Role).toLowerCase() === "spouse" && m.RelatedToID === person.RelatedToID && m.MemberID !== person.MemberID
     );
     return [primary, ...coSpouses].filter(Boolean);
   }
-  return allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === person.MemberID);
+  return allMembers.filter(m => String(m.Role).toLowerCase() === "spouse" && m.RelatedToID === person.MemberID);
 }
 
 function getParentsOf(person) {
   if (!person) return [];
-  if (person.Role === "Descendant" && person.RelatedToID) {
+  if (String(person.Role).toLowerCase() === "descendant" && person.RelatedToID) {
     const anchor = allMembers.find(m => m.MemberID === person.RelatedToID);
     if (!anchor) return [];
     const anchorSpouses = getSpousesOf(anchor);
     return [anchor, ...anchorSpouses];
   }
-  if (person.Role === "Spouse" && person.RelatedToID) {
+  if (String(person.Role).toLowerCase() === "spouse" && person.RelatedToID) {
     const partner = allMembers.find(m => m.MemberID === person.RelatedToID);
     return partner ? getParentsOf(partner) : [];
   }
@@ -2218,7 +2271,7 @@ function getAuntsAndUnclesOf(person) {
   parents.forEach(parent => {
     const grandParents = getParentsOf(parent);
     grandParents.forEach(gp => {
-      const siblings = getDirectChildrenOf(gp);
+      const siblings = getDirectChildrenOf(gp.MemberID);
       siblings.forEach(sib => {
         if (sib.MemberID === parent.MemberID) return;
         const group = [sib, ...getSpousesOf(sib)];
@@ -2255,8 +2308,8 @@ function getChildrenCountQuestions() {
   const seenParentGroups = new Set();
 
   allMembers.forEach(m => {
-    if (m.Role === "Spouse") return;
-    const children = getDirectChildrenOf(m);
+    if (String(m.Role).toLowerCase() === "spouse") return;
+    const children = getDirectChildrenOf(m.MemberID);
     if (!children.length) return;
 
     const spouses = getSpousesOf(m);
@@ -2265,7 +2318,7 @@ function getChildrenCountQuestions() {
     seenParentGroups.add(groupKey);
 
     const coupleLabel = formatCoupleDisplay(m);
-    const isRoot = m.Role === "Root" || !m.RelatedToID;
+    const isRoot = String(m.Role).toLowerCase() === "root" || !m.RelatedToID;
     questions.push({
       mode: "children-count",
       id: `children-${m.MemberID}`,
@@ -2286,11 +2339,11 @@ function getBirthOrderQuestions() {
   const questions = [];
 
   allMembers.forEach(m => {
-    if (m.Role !== "Descendant" || !m.RelatedToID) return;
+    if (String(m.Role).toLowerCase() !== "descendant" || !m.RelatedToID) return;
     const parentAnchor = allMembers.find(p => p.MemberID === m.RelatedToID);
     if (!parentAnchor) return;
 
-    const siblings = getDirectChildrenOf(parentAnchor);
+    const siblings = getDirectChildrenOf(parentAnchor.MemberID);
     if (siblings.length < 2) return;
 
     const idx = siblings.findIndex(s => s.MemberID === m.MemberID);
@@ -2321,13 +2374,13 @@ function getSiblingAgeGapQuestions() {
   const seenParentGroups = new Set();
 
   allMembers.forEach(parent => {
-    if (parent.Role === "Spouse") return;
+    if (String(parent.Role).toLowerCase() === "spouse") return;
     const spouses = getSpousesOf(parent);
     const groupKey = [parent.MemberID, ...spouses.map(s => s.MemberID)].sort().join("|");
     if (seenParentGroups.has(groupKey)) return;
     seenParentGroups.add(groupKey);
 
-    const siblings = getDirectChildrenOf(parent).filter(s => getBirthYear(s.BirthDate) !== null);
+    const siblings = getDirectChildrenOf(parent.MemberID).filter(s => getBirthYear(s.BirthDate) !== null);
     if (siblings.length < 2) return;
 
     const parentLabel = formatCoupleDisplay(parent);
@@ -2618,11 +2671,12 @@ function buildCluesForMember(member) {
   const birthMonth = getBirthMonthName(member.BirthDate);
   if (birthMonth) clues.push({ label: "Birth Month", value: birthMonth });
 
-  if (member.Role === "Root") {
+  const roleLower = String(member.Role || "").toLowerCase();
+  if (roleLower === "root") {
     clues.push({ label: "Generation", value: "Family Root / Elder" });
-  } else if (member.Role === "Spouse") {
+  } else if (roleLower === "spouse") {
     clues.push({ label: "Tree Role", value: "Married / Partner in the clan" });
-  } else if (member.Role === "Descendant") {
+  } else if (roleLower === "descendant") {
     clues.push({ label: "Tree Role", value: "Direct Bernaldez Descendant" });
   }
 
