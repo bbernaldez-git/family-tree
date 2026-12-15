@@ -3,15 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Family Tree</title>
+  <title>PRIMOBER — Primitivo Monica Bernaldez Clan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
-<body>
+<body class="primober-botanical">
   <header class="topbar">
     <div class="brand">
-      <span class="tree-icon">🌳</span>
-      <span id="header-title">Family Tree</span>
+      <span class="tree-icon" aria-hidden="true">🌳</span>
+      <div class="brand-text">
+        <span id="header-title">PRIMOBER</span>
+        <span class="brand-subtitle">Primitivo Monica Bernaldez Clan</span>
+      </div>
     </div>
     <div class="header-actions">
       <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Trivia</button>
@@ -20,15 +26,6 @@
       <button type="button" class="btn-primary" onclick="openJoinForm()">+ Join Tree</button>
     </div>
   </header>
-
-  <!-- "Did You Know?" Banner -->
-  <div id="dyk-banner" class="dyk-banner" style="display:none;">
-    <div id="dyk-text"></div>
-    <div class="dyk-controls">
-      <button type="button" onclick="generateDidYouKnow()" title="Another fact">↻</button>
-      <button type="button" onclick="document.getElementById('dyk-banner').style.display='none'" title="Dismiss">×</button>
-    </div>
-  </div>
 
   <!-- Search Bar -->
   <div class="search-wrap">
@@ -40,13 +37,6 @@
       autocomplete="off"
     />
     <div id="search-results" class="search-results" style="display:none;"></div>
-  </div>
-
-  <!-- Living / Memorial Filter Bar -->
-  <div class="tree-filter-bar" id="tree-filter-bar" role="group" aria-label="Filter family members">
-    <button type="button" class="filter-pill active" data-filter="all" onclick="setTreeFilter('all')">All</button>
-    <button type="button" class="filter-pill" data-filter="living" onclick="setTreeFilter('living')">Living</button>
-    <button type="button" class="filter-pill" data-filter="deceased" onclick="setTreeFilter('deceased')">🕊️ In Loving Memory</button>
   </div>
 
   <!-- Loading Indicator -->
@@ -65,6 +55,12 @@
     <button type="button" onclick="resetZoom()" title="Reset zoom">100%</button>
     <button type="button" onclick="adjustZoom(-0.15)" title="Zoom out">−</button>
   </div>
+
+  <!-- Heritage Footer -->
+  <footer class="heritage-footer" id="heritage-footer">
+    <div class="heritage-footer-line">Our Family • Our Heritage • Our Future</div>
+    <div class="heritage-footer-meta" id="heritage-footer-meta">© 2026 PRIMOBER Clan</div>
+  </footer>
 
   <!-- Profile Drawer Modal -->
   <div id="profile-overlay" class="overlay" style="display:none;" onclick="closeOverlay(event, 'profile-overlay')">
