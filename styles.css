@@ -238,7 +238,7 @@ body {
 }
 
 /* ==========================================
-   3. TREE VIEWPORT & HIERARCHICAL CONNECTORS
+   3. TREE VIEWPORT & LEFT-SAFE SCROLLING
    ========================================== */
 .tree-viewport {
   width: 100%;
@@ -263,13 +263,17 @@ body {
   font-size: 0.95rem;
 }
 
+/* Fix: width: max-content + margin: 0 auto centers when narrower than viewport
+   AND preserves full left-side scroll reach (scrollLeft = 0) when wider. */
 .tree-canvas {
+  width: max-content;
   min-width: 100%;
   min-height: 100%;
+  margin: 0 auto;
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: 20px 48px 96px;
+  padding: 20px 64px 110px;
   transform-origin: top center;
   transition: transform 0.16s ease-out;
 }
@@ -306,7 +310,6 @@ body {
   padding-top: 0;
 }
 
-/* Horizontal & vertical connector lines between siblings and parent */
 .tree-container li::before,
 .tree-container li::after {
   content: "";
@@ -362,7 +365,7 @@ body {
   justify-content: center;
   gap: 10px;
   position: relative;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .couple-link {
@@ -379,6 +382,7 @@ body {
 .member-card {
   position: relative;
   width: 176px;
+  flex-shrink: 0;
   background: var(--surface);
   border: 1.5px solid #e3c878;
   border-radius: var(--radius-md);
@@ -474,10 +478,6 @@ body {
   left: 8px;
   background: #dc2626;
   color: #ffffff;
-}
-
-.unread-note-badge.has-me-offset {
-  left: 8px;
 }
 
 .branch-toggle-btn {
