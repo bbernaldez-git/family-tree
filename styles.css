@@ -1636,3 +1636,74 @@ button.wizard-step-pill.done {
     height: 100px;
   }
 }
+
+
+/* Banner Header */
+.topbar.banner-header {
+  padding: 6px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.banner-header-inner {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.banner-art-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 92px;
+  max-height: 92px;
+  overflow: hidden;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  background: #1a3d5c;
+}
+
+.banner-header-img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 92px;
+  max-height: 92px;
+  object-fit: cover;
+  object-position: center 44%;
+  border-radius: 10px;
+}
+
+.banner-actions {
+  flex-shrink: 0;
+}
+
+@media (max-width: 760px) {
+  .banner-header-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .banner-art-wrap {
+    height: 76px;
+    max-height: 76px;
+    justify-content: center;
+  }
+
+  .banner-header-img {
+    height: 76px;
+    max-height: 76px;
+    width: 100%;
+  }
+
+  .banner-actions {
+    justify-content: center;
+  }
+}
