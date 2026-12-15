@@ -485,7 +485,6 @@ function initDefaultBranchExpansion() {
   expandedBranchIds.clear();
   allMembers.forEach(m => {
     const gen = getMemberGenerationLevel(m);
-    // Keep Gen 1 (Root) expanded so Gen 2 is visible, while Gen 2 starts collapsed so Gen 3 descendants are hidden by default
     if (gen === 1) {
       expandedBranchIds.add(m.MemberID);
       const spouses = allMembers.filter(sp => sp.Role === "Spouse" && sp.RelatedToID === m.MemberID);
@@ -681,6 +680,9 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
 
   return `
     <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
+      <div class="card-banner-header">
+        <img src="clan-banner.jpg" alt="PRIMOBER" class="card-banner-header-img" />
+      </div>
       ${orderBadge}
       ${isMe ? '<span class="me-badge">You</span>' : ''}
       ${unreadBadgeHtml}
@@ -2282,7 +2284,6 @@ function getSecondaryDescendantCenterId(memberId, fallbackRelatedId = "") {
     }
   }
 
-  // Secondary descendant sits at index 1 in the descendant chain (after root/primary descendant)
   if (chain.length >= 2) {
     return chain[1].MemberID;
   }
