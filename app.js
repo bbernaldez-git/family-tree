@@ -1,7 +1,7 @@
 // ==========================================
 // 1. CONFIGURATION & APPLICATION STATE
 // ==========================================
-const API_URL = "https://script.google.com/macros/s/AKfycbx0TUg36lYtFyYuJfeC-z87BEUGpdVMcnrK7nNRKL9_TXM7nAIzsdUmrP6788So07DW4Q/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbw1Mr9rcVp9PzEjFv90-fYzIHO6JeKoMf_krsIaQrdg3wN3LfHi0SreqDFNkXDFk4JNZQ/exec";
 
 const VIEWER_STORAGE_KEY = "primober_viewer_id_v1";
 const VIEWER_PIN_KEY = "primober_viewer_pin_v1";
