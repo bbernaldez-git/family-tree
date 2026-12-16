@@ -2195,22 +2195,7 @@ function filterRelativeDropdown(query, excludeId = "") {
 }
 
 function populateFormHelpers() {
-  const collectUnique = (field) => {
-    const set = new Set();
-    allMembers.forEach(m => (m[field] || "").split(",").forEach(v => { if (v.trim()) set.add(v.trim()); }));
-    return Array.from(set).slice(0, 8);
-  };
-
-  const renderChips = (elId, inputId, items) => {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    el.innerHTML = items.map(item =>
-      `<button type="button" class="chip-btn" onclick="appendTag('${inputId}', '${item.replace(/'/g, "\\'")}')">+ ${item}</button>`
-    ).join("");
-  };
-
-  renderChips("hobby-chips", "Hobbies", collectUnique("Hobbies"));
-  renderChips("sport-chips", "Sports", collectUnique("Sports"));
+  // Suggestion chips removed per request
 }
 
 function appendTag(inputId, val) {
