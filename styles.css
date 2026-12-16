@@ -1644,7 +1644,15 @@ button.wizard-step-pill.done {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
+  overflow: visible;
+}
+
+.member-card .card-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
+  max-width: 100%;
 }
 
 .member-card .card-lifespan {
@@ -1656,6 +1664,10 @@ button.wizard-step-pill.done {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+}
+
+.order-badge {
+  z-index: 3;
 }
 
 .profile-hero-banner-img {
