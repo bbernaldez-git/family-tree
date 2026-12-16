@@ -15,7 +15,14 @@
     </div>
     <div class="header-actions">
       <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Trivia</button>
-      <button type="button" class="btn-secondary" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle light/dark mode" aria-label="Toggle light/dark mode">🌙</button>
+      <label for="color-theme-select" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Color theme</label>
+      <select id="color-theme-select" class="theme-select" onchange="setColorTheme(this.value)" title="Choose color theme" aria-label="Choose color theme">
+        <option value="midnight-eucalyptus">Midnight Eucalyptus</option>
+        <option value="golden-honey-amber">Golden Honey Amber</option>
+        <option value="slate-mist-blue">Slate Mist Blue</option>
+        <option value="antique-rosewood">Antique Rosewood</option>
+        <option value="botanical-daylight">Botanical Daylight</option>
+      </select>
       <button type="button" class="btn-secondary" onclick="openQrModal()">📱 QR Code</button>
       <button type="button" class="btn-primary" onclick="openJoinForm()">+ Join Tree</button>
     </div>
