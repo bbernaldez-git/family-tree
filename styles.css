@@ -1624,6 +1624,16 @@ button.wizard-step-pill.done {
 }
 
 
+/* Uniform Card Surface & Border (No Per-Family Branch Colors) */
+.member-card {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.member-card:hover {
+  border-color: var(--primary);
+}
+
 /* Typography Roles: Fraunces (Headings, Member Names, Memorial Italic) & Plus Jakarta Sans (UI, Inputs, Badges, Zoom) */
 h1, h2, h3,
 .brand,
@@ -1674,7 +1684,7 @@ label,
   font-style: italic;
 }
 
-/* Search Field & Results Fix */
+/* Search Field & Dropdown */
 .search-wrap {
   position: relative;
   width: 100%;
@@ -1736,15 +1746,4 @@ label,
 
 .search-item:hover {
   background: var(--surface-subtle);
-}
-
-
-/* Uniform Card Surface & Border (No Per-Family Branch Colors) */
-.member-card {
-  background: var(--surface);
-  border-color: var(--border);
-}
-
-.member-card:hover {
-  border-color: var(--primary);
 }
