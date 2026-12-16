@@ -487,8 +487,13 @@ function isBranchExpanded(person, spouses = []) {
   return spouses.some(sp => expandedBranchIds.has(sp.MemberID));
 }
 
+let activeBranchCollapseTimer = null;
+let isBranchToggleAnimating = false;
+
 function toggleBranchExpansion(memberId, event) {
   if (event) event.stopPropagation();
+  if (isBranchToggleAnimating) return;
+
   const person = allMembers.find(m => m.MemberID === memberId);
   if (!person) return;
 
@@ -496,15 +501,50 @@ function toggleBranchExpansion(memberId, event) {
   const groupIds = [person.MemberID, ...spouses.map(s => s.MemberID)];
   const currentlyExpanded = isBranchExpanded(person, spouses);
 
-  if (currentlyExpanded) {
-    groupIds.forEach(id => expandedBranchIds.delete(id));
-    if (recentlyExpandedBranchId === memberId) recentlyExpandedBranchId = "";
-  } else {
-    groupIds.forEach(id => expandedBranchIds.add(id));
-    recentlyExpandedBranchId = memberId;
+  if (activeBranchCollapseTimer) {
+    clearTimeout(activeBranchCollapseTimer);
+    activeBranchCollapseTimer = null;
   }
 
+  if (currentlyExpanded) {
+    const parentCard = document.getElementById(`node-${memberId}`);
+    const branchLi = parentCard ? parentCard.closest("li") : null;
+    const childUl = branchLi ? branchLi.querySelector(":scope > ul") : null;
+
+    const finalizeCollapse = () => {
+      if (activeBranchCollapseTimer) {
+        clearTimeout(activeBranchCollapseTimer);
+        activeBranchCollapseTimer = null;
+      }
+      groupIds.forEach(id => expandedBranchIds.delete(id));
+      if (recentlyExpandedBranchId === memberId) recentlyExpandedBranchId = "";
+      isBranchToggleAnimating = false;
+      renderTree();
+    };
+
+    if (childUl) {
+      isBranchToggleAnimating = true;
+      childUl.classList.remove("pop-down-enter");
+      childUl.classList.add("branch-collapsing");
+
+      const onEnd = (ev) => {
+        if (ev && ev.target !== childUl) return;
+        childUl.removeEventListener("transitionend", onEnd);
+        finalizeCollapse();
+      };
+      childUl.addEventListener("transitionend", onEnd, { once: true });
+      activeBranchCollapseTimer = setTimeout(finalizeCollapse, 240);
+      return;
+    }
+
+    finalizeCollapse();
+    return;
+  }
+
+  groupIds.forEach(id => expandedBranchIds.add(id));
+  recentlyExpandedBranchId = memberId;
   renderTree();
+
   requestAnimationFrame(() => {
     setTimeout(() => {
       const node = document.getElementById(`node-${memberId}`);
