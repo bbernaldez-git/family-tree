@@ -533,7 +533,7 @@ function toggleBranchExpansion(memberId, event) {
         finalizeCollapse();
       };
       childUl.addEventListener("transitionend", onEnd, { once: true });
-      activeBranchCollapseTimer = setTimeout(finalizeCollapse, 240);
+      activeBranchCollapseTimer = setTimeout(finalizeCollapse, 300);
       return;
     }
 
