@@ -70,9 +70,9 @@
         <input type="hidden" id="EditMemberID" value="" />
 
         <div class="wizard-progress" role="tablist" aria-label="Form steps">
-          <button type="button" class="wizard-step-pill active" data-step-indicator="1" onclick="jumpToFormStep(1)">1. Connection</button>
-          <button type="button" class="wizard-step-pill" data-step-indicator="2" onclick="jumpToFormStep(2)">2. Identity</button>
-          <button type="button" class="wizard-step-pill" data-step-indicator="3" onclick="jumpToFormStep(3)">3. Interests & Contact</button>
+          <button type="button" class="wizard-step-pill active" data-step-indicator="1" onclick="jumpToFormStep(1)"><span class="step-label-full">1. Connection</span><span class="step-label-short">1. Link</span></button>
+          <button type="button" class="wizard-step-pill" data-step-indicator="2" onclick="jumpToFormStep(2)"><span class="step-label-full">2. Identity</span><span class="step-label-short">2. Info</span></button>
+          <button type="button" class="wizard-step-pill" data-step-indicator="3" onclick="jumpToFormStep(3)"><span class="step-label-full">3. Interests & Contact</span><span class="step-label-short">3. Interests</span></button>
         </div>
 
         <!-- Step 1: Connection -->
@@ -168,14 +168,12 @@
           <div class="form-group">
             <label for="Hobbies">Hobbies (comma-separated)</label>
             <input type="text" id="Hobbies" placeholder="e.g., Cooking, Gardening, Gaming" />
-            <div id="hobby-chips" class="chip-row"></div>
-          </div>
+</div>
 
           <div class="form-group">
             <label for="Sports">Sports (comma-separated)</label>
             <input type="text" id="Sports" placeholder="e.g., Basketball, Volleyball, Badminton" />
-            <div id="sport-chips" class="chip-row"></div>
-          </div>
+</div>
 
           <div class="form-row">
             <div class="form-group">
