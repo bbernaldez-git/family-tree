@@ -457,17 +457,6 @@ function compareBirthDates(a, b) {
   return (formatBirthDate(a.BirthDate) || "9999").localeCompare(formatBirthDate(b.BirthDate) || "9999");
 }
 
-function getBranchToneIndex(branchKey, fallbackIndex = 0) {
-  const key = String(branchKey || "").trim();
-  if (!key) return (fallbackIndex % BRANCH_TONE_COUNT) + 1;
-
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 100000;
-  }
-  return (hash % BRANCH_TONE_COUNT) + 1;
-}
-
 function getDirectChildrenOf(parentPerson) {
   if (!parentPerson) return [];
   const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === parentPerson.MemberID);
@@ -606,8 +595,7 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
     ? children
         .map((child, idx) => {
           const orderMeta = children.length > 1 ? { index: idx, total: children.length } : null;
-          const childTone = activeTone || getBranchToneIndex(child.MemberID, idx);
-          return buildBranchHTML(child, orderMeta, childTone, idx);
+return buildBranchHTML(child, orderMeta, childTone, idx);
         })
         .filter(Boolean)
     : [];
@@ -635,11 +623,11 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
 
   let nodeHTML = `<div class="couple-group ${children.length > 0 ? "has-children" : ""} ${isExpanded && childBranches.length > 0 ? "is-branch-expanded" : "is-branch-collapsed"}">`;
   if (personMatches) {
-    nodeHTML += buildCardHTML(person, birthOrderInfo, personTone);
+    nodeHTML += buildCardHTML(person, birthOrderInfo);
   }
   visibleSpouses.forEach(sp => {
     const needsConnector = personMatches || nodeHTML.includes("member-card");
-    nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null, personTone);
+    nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null);
   });
   nodeHTML += `${toggleButtonHtml}</div>`;
 
@@ -678,7 +666,7 @@ function getDeceasedYearSpan(m) {
   return "In Loving Memory";
 }
 
-function buildCardHTML(m, birthOrderInfo, branchTone = null) {
+function buildCardHTML(m, birthOrderInfo) {
   const initials = getInitials(m.FullName);
   const avatar = m.PhotoURL
     ? `<img src="${escapeHtml(m.PhotoURL)}" class="avatar" alt="${escapeHtml(m.FullName)}" />`
@@ -687,7 +675,6 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const isMe = !deceased && m.MemberID === viewerId;
   const orderBadge = getBirthOrderBadge(birthOrderInfo);
   const safeId = String(m.MemberID).replace(/'/g, "\'");
-  const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
   const deceasedAttr = deceased ? `data-deceased="true"` : "";
 
   const unreadCount = getUnreadNotesForMember(m.MemberID).length;
@@ -700,7 +687,7 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
     : (m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : "");
 
   return `
-    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
+    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
       ${orderBadge}
       ${isMe ? '<span class="me-badge">You</span>' : ''}
       ${unreadBadgeHtml}
