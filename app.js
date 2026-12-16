@@ -505,12 +505,14 @@ function toggleBranchExpansion(memberId, event) {
   }
 
   renderTree();
-  setTimeout(() => {
-    const node = document.getElementById(`node-${memberId}`);
-    if (node) {
-      node.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    }
-  }, 40);
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      const node = document.getElementById(`node-${memberId}`);
+      if (node) {
+        node.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+      }
+    }, 60);
+  });
 }
 
 function expandAncestorsForMember(memberId) {
@@ -655,9 +657,13 @@ function buildCardHTML(m, birthOrderInfo) {
     ? `<span class="unread-note-badge ${isMe ? 'has-me-offset' : ''}" title="${unreadCount} unread note${unreadCount === 1 ? '' : 's'}">💬 ${unreadCount}</span>`
     : "";
 
+  const cleanNick = String(m.Nickname || "").trim();
+  const cleanFull = String(m.FullName || "").trim();
+  const showLivingNickname = !deceased && cleanNick && cleanNick.toLowerCase() !== cleanFull.toLowerCase();
+
   const subtitleHtml = deceased
     ? `<div class="card-lifespan">${escapeHtml(getDeceasedYearSpan(m))}</div>`
-    : (m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : "");
+    : (showLivingNickname ? `<div class="card-nickname">“${escapeHtml(cleanNick)}”</div>` : "");
 
   return `
     <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
