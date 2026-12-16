@@ -3,10 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <title>PRIMOBER</title>
+  <title>Family Tree</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
@@ -14,18 +11,11 @@
   <header class="topbar">
     <div class="brand">
       <span class="tree-icon">🌳</span>
-      <span id="header-title">PRIMOBER</span>
+      <span id="header-title">Family Tree</span>
     </div>
     <div class="header-actions">
       <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Trivia</button>
-      <label for="color-theme-select" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Color theme</label>
-      <select id="color-theme-select" class="theme-select" onchange="setColorTheme(this.value)" title="Choose color theme" aria-label="Choose color theme">
-        <option value="midnight-eucalyptus">Midnight Eucalyptus</option>
-        <option value="golden-honey-amber">Golden Honey Amber</option>
-        <option value="slate-mist-blue">Slate Mist Blue</option>
-        <option value="antique-rosewood">Antique Rosewood</option>
-        <option value="botanical-daylight">Botanical Daylight</option>
-      </select>
+      <button type="button" class="btn-secondary" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle light/dark mode" aria-label="Toggle light/dark mode">🌙</button>
       <button type="button" class="btn-secondary" onclick="openQrModal()">📱 QR Code</button>
       <button type="button" class="btn-primary" onclick="openJoinForm()">+ Join Tree</button>
     </div>
