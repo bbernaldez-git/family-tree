@@ -6,7 +6,7 @@ const CONFIG = {
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "PRIMOBER",
-  LIVING_BANNER_URL: "https://res.cloudinary.com/di1fg6nu/image/upload/v1797165369/945684727_1526468515963404_7625397354200632799_n.jpg"
+  LIVING_BANNER_URL: "https://res.cloudinary.com/di1fg6nu/image/upload/v1797295520/image_4e979e1.jpg"
 };
 
 const THEME_STORAGE_KEY = "family_tree_theme";
@@ -47,22 +47,43 @@ let gameState = {
 // ==========================================
 // 2. THEME, FILTER, DATE FORMATTING & INITIALIZATION
 // ==========================================
+const VALID_COLOR_THEMES = [
+  "midnight-eucalyptus",
+  "golden-honey-amber",
+  "slate-mist-blue",
+  "antique-rosewood",
+  "botanical-daylight"
+];
+
 function getPreferredTheme() {
-  const saved = localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === "light" || saved === "dark") return saved;
-  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved && VALID_COLOR_THEMES.includes(saved)) return saved;
+  } catch (e) {}
+  return "midnight-eucalyptus";
+}
+
+function setColorTheme(themeName) {
+  const chosen = VALID_COLOR_THEMES.includes(themeName) ? themeName : "midnight-eucalyptus";
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, chosen);
+  } catch (e) {}
+  applyTheme(chosen);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || getPreferredTheme();
+  const idx = VALID_COLOR_THEMES.indexOf(current);
+  const next = VALID_COLOR_THEMES[(idx + 1) % VALID_COLOR_THEMES.length];
+  setColorTheme(next);
 }
 
 function applyTheme(theme) {
-  const mode = theme === "dark" ? "dark" : "light";
-  document.documentElement.setAttribute("data-theme", mode);
-  const btn = document.getElementById("theme-toggle-btn");
-  if (btn) {
-    btn.textContent = mode === "dark" ? "☀️" : "🌙";
-    btn.title = mode === "dark" ? "Switch to light mode" : "Switch to dark mode";
-    btn.setAttribute("aria-label", btn.title);
+  const chosen = VALID_COLOR_THEMES.includes(theme) ? theme : "midnight-eucalyptus";
+  document.documentElement.setAttribute("data-theme", chosen);
+  const selectEl = document.getElementById("color-theme-select");
+  if (selectEl && selectEl.value !== chosen) {
+    selectEl.value = chosen;
   }
 }
 
@@ -409,9 +430,7 @@ async function fetchMembers() {
     renderViewerStatus();
     populateLineageOptions();
     populateFormHelpers();
-    generateDidYouKnow();
-
-    setTimeout(() => centerOnPrimitivoAndMonica(false, "auto"), 60);
+setTimeout(() => centerOnPrimitivoAndMonica(false, "auto"), 60);
   } catch (err) {
     console.error(err);
     alert("Could not load family tree. Check your Apps Script deployment.");
@@ -438,17 +457,6 @@ function compareBirthDates(a, b) {
   return (formatBirthDate(a.BirthDate) || "9999").localeCompare(formatBirthDate(b.BirthDate) || "9999");
 }
 
-function getBranchToneIndex(branchKey, fallbackIndex = 0) {
-  const key = String(branchKey || "").trim();
-  if (!key) return (fallbackIndex % BRANCH_TONE_COUNT) + 1;
-
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 100000;
-  }
-  return (hash % BRANCH_TONE_COUNT) + 1;
-}
-
 function getDirectChildrenOf(parentPerson) {
   if (!parentPerson) return [];
   const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === parentPerson.MemberID);
@@ -469,13 +477,29 @@ function getDirectChildrenOf(parentPerson) {
     .sort(compareBirthDates);
 }
 
+function getMemberGenerationLevel(person, visited = new Set()) {
+  if (!person || visited.has(person.MemberID)) return 1;
+  visited.add(person.MemberID);
+  if (person.Role === "Root" || !person.RelatedToID) return 1;
+
+  const anchor = allMembers.find(m => m.MemberID === person.RelatedToID);
+  if (!anchor) return 1;
+
+  if (person.Role === "Spouse") {
+    return getMemberGenerationLevel(anchor, visited);
+  }
+  return getMemberGenerationLevel(anchor, visited) + 1;
+}
+
 function initDefaultBranchExpansion() {
   expandedBranchIds.clear();
-  const roots = allMembers.filter(m => m.Role === "Root" || !m.RelatedToID);
-  roots.forEach(root => {
-    expandedBranchIds.add(root.MemberID);
-    const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === root.MemberID);
-    spouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
+  allMembers.forEach(m => {
+    const gen = getMemberGenerationLevel(m);
+    if (gen === 1) {
+      expandedBranchIds.add(m.MemberID);
+      const spouses = allMembers.filter(sp => sp.Role === "Spouse" && sp.RelatedToID === m.MemberID);
+      spouses.forEach(sp => expandedBranchIds.add(sp.MemberID));
+    }
   });
 }
 
@@ -571,8 +595,7 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
     ? children
         .map((child, idx) => {
           const orderMeta = children.length > 1 ? { index: idx, total: children.length } : null;
-          const childTone = activeTone || getBranchToneIndex(child.MemberID, idx);
-          return buildBranchHTML(child, orderMeta, childTone, idx);
+return buildBranchHTML(child, orderMeta, childTone, idx);
         })
         .filter(Boolean)
     : [];
@@ -600,11 +623,11 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
 
   let nodeHTML = `<div class="couple-group ${children.length > 0 ? "has-children" : ""} ${isExpanded && childBranches.length > 0 ? "is-branch-expanded" : "is-branch-collapsed"}">`;
   if (personMatches) {
-    nodeHTML += buildCardHTML(person, birthOrderInfo, personTone);
+    nodeHTML += buildCardHTML(person, birthOrderInfo);
   }
   visibleSpouses.forEach(sp => {
     const needsConnector = personMatches || nodeHTML.includes("member-card");
-    nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null, personTone);
+    nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null);
   });
   nodeHTML += `${toggleButtonHtml}</div>`;
 
@@ -634,7 +657,16 @@ function getBirthOrderBadge(orderInfo) {
   return `<span class="order-badge">#${orderInfo.index + 1}</span>`;
 }
 
-function buildCardHTML(m, birthOrderInfo, branchTone = null) {
+function getDeceasedYearSpan(m) {
+  const birthYr = String(getBirthYear(m.BirthDate) || "").trim();
+  const deathYr = String(getPassedYear(m) || "").trim();
+  if (birthYr && deathYr) return `${birthYr} - ${deathYr}`;
+  if (deathYr) return `? - ${deathYr}`;
+  if (birthYr) return `${birthYr} - ?`;
+  return "In Loving Memory";
+}
+
+function buildCardHTML(m, birthOrderInfo) {
   const initials = getInitials(m.FullName);
   const avatar = m.PhotoURL
     ? `<img src="${escapeHtml(m.PhotoURL)}" class="avatar" alt="${escapeHtml(m.FullName)}" />`
@@ -642,25 +674,26 @@ function buildCardHTML(m, birthOrderInfo, branchTone = null) {
   const deceased = isDeceased(m);
   const isMe = !deceased && m.MemberID === viewerId;
   const orderBadge = getBirthOrderBadge(birthOrderInfo);
-  const safeId = String(m.MemberID).replace(/'/g, "\\'");
-  const toneAttr = branchTone ? `data-branch-tone="${branchTone}"` : "";
+  const safeId = String(m.MemberID).replace(/'/g, "\'");
   const deceasedAttr = deceased ? `data-deceased="true"` : "";
-  const passedLabel = deceased ? formatLifespanBadge(m) : "";
 
   const unreadCount = getUnreadNotesForMember(m.MemberID).length;
   const unreadBadgeHtml = unreadCount > 0
     ? `<span class="unread-note-badge ${isMe ? 'has-me-offset' : ''}" title="${unreadCount} unread note${unreadCount === 1 ? '' : 's'}">💬 ${unreadCount}</span>`
     : "";
 
+  const subtitleHtml = deceased
+    ? `<div class="card-lifespan">${escapeHtml(getDeceasedYearSpan(m))}</div>`
+    : (m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : "");
+
   return `
-    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${toneAttr} ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
+    <div class="member-card ${isMe ? 'is-me' : ''} ${deceased ? 'is-deceased' : ''} ${unreadCount > 0 ? 'has-unread-notes' : ''}" id="node-${escapeHtml(m.MemberID)}" data-member-id="${escapeHtml(m.MemberID)}" ${deceasedAttr} onclick="event.stopPropagation(); openProfile('${safeId}')">
       ${orderBadge}
       ${isMe ? '<span class="me-badge">You</span>' : ''}
       ${unreadBadgeHtml}
       ${avatar}
       <div class="card-name">${escapeHtml(m.FullName)}</div>
-      ${m.Nickname ? `<div class="card-nickname">${escapeHtml(m.Nickname)}</div>` : ''}
-      ${deceased ? `<div class="memorial-chip">🕊️ ${escapeHtml(passedLabel)}</div>` : ''}
+      ${subtitleHtml}
     </div>
   `;
 }
@@ -673,7 +706,6 @@ function showWelcomeBanner(member) {
   let banner = document.getElementById("welcome-banner");
 
   if (!banner) {
-    const dykBanner = document.getElementById("dyk-banner");
     banner = document.createElement("div");
     banner.id = "welcome-banner";
     banner.style.cssText = [
@@ -692,8 +724,9 @@ function showWelcomeBanner(member) {
       "z-index:16"
     ].join(";");
 
-    if (dykBanner && dykBanner.parentNode) {
-      dykBanner.parentNode.insertBefore(banner, dykBanner);
+    const searchWrap = document.querySelector(".search-wrap");
+    if (searchWrap && searchWrap.parentNode) {
+      searchWrap.parentNode.insertBefore(banner, searchWrap);
     } else {
       document.body.prepend(banner);
     }
@@ -727,63 +760,6 @@ function isImmediateFamily(personA, personB) {
 
   const label = getRelationshipLabel(personA, personB);
   return ["Mom", "Dad", "Daughter", "Son", "Sister", "Brother"].includes(label);
-}
-
-function generateDidYouKnow() {
-  const banner = document.getElementById("dyk-banner");
-  const textEl = document.getElementById("dyk-text");
-  if (!banner || !textEl || allMembers.length < 2) return;
-
-  const me = allMembers.find(m => m.MemberID === viewerId);
-  const facts = [];
-
-  const extractTags = (m) => {
-    const list = [];
-    (m.Sports || "").split(",").forEach(s => { if (s.trim()) list.push({ type: "sport", val: s.trim() }); });
-    (m.Hobbies || "").split(",").forEach(h => { if (h.trim()) list.push({ type: "hobby", val: h.trim() }); });
-    if (m.Occupation && m.Occupation.trim()) list.push({ type: "occupation", val: m.Occupation.trim() });
-    if (m.City && m.City.trim()) list.push({ type: "city", val: m.City.trim() });
-    return list;
-  };
-
-  const formatSentence = (personA, personB, match, isViewer) => {
-    const relLabel = isViewer ? getRelationshipLabel(personA, personB) : "";
-    const prefix = isViewer
-      ? `<strong>Did you know?</strong> You and ${relLabel ? `your ${relLabel}, ` : ""}<strong>${escapeHtml(personB.FullName)}</strong>`
-      : `<strong>Did you know?</strong> <strong>${escapeHtml(personA.FullName)}</strong> and <strong>${escapeHtml(personB.FullName)}</strong>`;
-
-    let action = "";
-    if (match.type === "sport") action = `both play <strong>${escapeHtml(match.val)}</strong>!`;
-    if (match.type === "hobby") action = `both enjoy <strong>${escapeHtml(match.val)}</strong>!`;
-    if (match.type === "occupation") action = `are both in <strong>${escapeHtml(match.val)}</strong>!`;
-    if (match.type === "city") action = `both live in <strong>${escapeHtml(match.val)}</strong>!`;
-
-    return `${prefix} ${action} <span class="dyk-link" onclick="focusMember('${escapeHtml(personB.MemberID)}')">View ${escapeHtml(personB.Nickname || personB.FullName)}'s Profile →</span>`;
-  };
-
-  const sourceList = me ? [me] : allMembers;
-  sourceList.forEach(pA => {
-    const tagsA = extractTags(pA);
-    allMembers.forEach(pB => {
-      if (pA.MemberID === pB.MemberID) return;
-      if (isImmediateFamily(pA, pB)) return;
-
-      const tagsB = extractTags(pB);
-      tagsA.forEach(tA => {
-        if (tagsB.some(tB => tB.type === tA.type && tB.val.toLowerCase() === tA.val.toLowerCase())) {
-          facts.push(formatSentence(pA, pB, tA, Boolean(me)));
-        }
-      });
-    });
-  });
-
-  if (facts.length > 0) {
-    const randomFact = facts[Math.floor(Math.random() * facts.length)];
-    textEl.innerHTML = randomFact;
-    banner.style.display = "flex";
-  } else {
-    banner.style.display = "none";
-  }
 }
 
 function getRelationshipLabel(me, other) {
@@ -1375,7 +1351,6 @@ function logoutViewer() {
   if (overlay) overlay.style.display = "none";
   renderViewerStatus();
   renderTree();
-  generateDidYouKnow();
 }
 
 async function deleteMember(memberId, isSelfRemoval = false) {
@@ -1600,12 +1575,8 @@ function openProfile(memberId) {
     </svg>
   `;
 
-  const livingBannerUrl = String(CONFIG.LIVING_BANNER_URL || "").trim();
-  const bannerContent = deceased
-    ? botanicalSvg
-    : (livingBannerUrl
-        ? `<img class="profile-hero-banner-img" src="${escapeHtml(livingBannerUrl)}" alt="Primitivo Monica Bernaldez Clan - PRIMOBER" />`
-        : botanicalSvg);
+  const cardHeaderBannerUrl = String(CONFIG.LIVING_BANNER_URL || "").trim() || "https://res.cloudinary.com/di1fg6nu/image/upload/v1797295520/image_4e979e1.jpg";
+  const bannerContent = `<img class="profile-hero-banner-img" src="${escapeHtml(cardHeaderBannerUrl)}" alt="Primitivo Monica Bernaldez Clan - PRIMOBER" />`;
 
   let html = `
     <div class="profile-sticky-header profile-hero-card ${deceased ? 'is-memorial-hero' : 'is-living-hero'}">
@@ -2292,6 +2263,34 @@ async function uploadToCloudinary(file) {
   return data.secure_url || "";
 }
 
+
+function getSecondaryDescendantCenterId(memberId, fallbackRelatedId = "") {
+  const member = allMembers.find(m => m.MemberID === memberId);
+  const startId = (member && member.RelatedToID) || fallbackRelatedId || "";
+  if (!startId) return memberId;
+
+  const chain = [];
+  let curr = allMembers.find(m => m.MemberID === startId);
+  const guard = new Set();
+
+  while (curr && !guard.has(curr.MemberID)) {
+    guard.add(curr.MemberID);
+    chain.unshift(curr);
+    if (curr.Role === "Spouse" && curr.RelatedToID) {
+      curr = allMembers.find(m => m.MemberID === curr.RelatedToID);
+    } else if (curr.Role === "Descendant" && curr.RelatedToID) {
+      curr = allMembers.find(m => m.MemberID === curr.RelatedToID);
+    } else {
+      break;
+    }
+  }
+
+  if (chain.length >= 2) {
+    return chain[1].MemberID;
+  }
+  return startId || memberId;
+}
+
 async function submitMember(e) {
   e.preventDefault();
   if (!validateFormStep(1) || !validateFormStep(2)) return;
@@ -2403,9 +2402,17 @@ async function submitMember(e) {
       if (!isEdit) {
         const createdMember = allMembers.find(m => m.MemberID === result.memberId) || {
           FullName: payload.FullName,
-          Nickname: payload.Nickname
+          Nickname: payload.Nickname,
+          RelatedToID: payload.RelatedToID
         };
-        focusMember(result.memberId, false);
+        const secondaryDescendantId = getSecondaryDescendantCenterId(result.memberId, payload.RelatedToID);
+        if (secondaryDescendantId) {
+          expandAncestorsForMember(secondaryDescendantId);
+          renderTree();
+          focusMember(secondaryDescendantId, false);
+        } else {
+          focusMember(result.memberId, false);
+        }
         showWelcomeBanner(createdMember);
       } else {
         focusMember(result.memberId, true);
@@ -2436,6 +2443,8 @@ function handleSearch(query) {
   }
 
   const matches = allMembers.filter(m => {
+    const bMonth = getBirthMonthIndex(m.BirthDate);
+    const monthLabel = bMonth !== null ? getMonthName(bMonth).toLowerCase() : "";
     const fields = [
       m.FullName,
       m.Nickname,
@@ -2445,7 +2454,9 @@ function handleSearch(query) {
       m.Sports,
       m.City,
       m.MemorialNote,
-      m.LifeBio
+      m.LifeBio,
+      String(getBirthYear(m.BirthDate) || ""),
+      monthLabel
     ];
     return fields.some(field => String(field || "").toLowerCase().includes(q));
   });
@@ -2453,15 +2464,15 @@ function handleSearch(query) {
   box.innerHTML = matches.length
     ? matches.slice(0, 12).map(m => {
         const deceasedTag = isDeceased(m)
-          ? ` <span style="color:var(--muted); font-size:0.74rem; font-style:italic;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>`
+          ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>`
           : "";
-        const subMeta = [m.Nickname ? `“${m.Nickname}”` : "", m.Occupation || "", m.City || ""]
+        const metaHint = [m.Nickname ? `“${m.Nickname}”` : "", m.Occupation || "", m.City || ""]
           .filter(Boolean)
           .join(" • ");
         const safeId = String(m.MemberID || "").replace(/'/g, "\'");
         return `<div class="search-item" onclick="selectSearch('${safeId}')">
           <div><strong>${escapeHtml(m.FullName || "")}</strong>${deceasedTag}</div>
-          ${subMeta ? `<div style="color:var(--muted); font-size:0.76rem; margin-top:2px;">${escapeHtml(subMeta)}</div>` : ""}
+          ${metaHint ? `<div style="color:var(--muted); font-size:0.76rem; margin-top:2px;">${escapeHtml(metaHint)}</div>` : ""}
         </div>`;
       }).join("")
     : `<div class="search-item" style="color:var(--muted); cursor:default;">No matching family members found</div>`;
@@ -3002,10 +3013,91 @@ function shuffleArray(list) {
   return arr;
 }
 
+
+function getBirthMonthIndex(birthDateStr) {
+  const raw = String(birthDateStr || "").trim();
+  if (!raw) return null;
+  const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    const m = parseInt(isoMatch[2], 10);
+    return (m >= 1 && m <= 12) ? m - 1 : null;
+  }
+  const dt = new Date(raw);
+  if (!Number.isNaN(dt.getTime())) {
+    return dt.getMonth();
+  }
+  return null;
+}
+
+function getMonthName(monthIdx) {
+  const names = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  return names[(monthIdx + 12) % 12] || "This Month";
+}
+
+function buildBirthdayHintsForMember(member, currentMonthIdx) {
+  const hints = [];
+  const monthLabel = getMonthName(currentMonthIdx);
+  hints.push(`Celebrates a birthday in <strong>${escapeHtml(monthLabel)}</strong>`);
+
+  const dayLabel = formatMonthDay(member.BirthDate);
+  if (dayLabel) {
+    hints.push(`Birth date: <strong>${escapeHtml(dayLabel)}</strong>`);
+  }
+
+  const roleSummary = getFamilyRoleSummary(member);
+  if (roleSummary) {
+    hints.push(`Family branch: <strong>${escapeHtml(roleSummary)}</strong>`);
+  }
+
+  if (member.Nickname) {
+    hints.push(`Nickname clue: starts with "<strong>${escapeHtml(String(member.Nickname).charAt(0).toUpperCase())}</strong>"`);
+  }
+
+  if (member.City) {
+    hints.push(`Based in <strong>${escapeHtml(member.City)}</strong>`);
+  }
+
+  if (member.Occupation) {
+    hints.push(`Role/Work: <strong>${escapeHtml(member.Occupation)}</strong>`);
+  }
+
+  return hints.slice(0, 4);
+}
+
+function getCurrentMonthBirthdayQuestions() {
+  const nowMonth = new Date().getMonth();
+  const monthLabel = getMonthName(nowMonth);
+  const candidates = allMembers.filter(m => !isDeceased(m) && getBirthMonthIndex(m.BirthDate) === nowMonth);
+  const fallbackPool = allMembers.filter(m => !isDeceased(m));
+
+  if (!candidates.length || fallbackPool.length < 2) return [];
+
+  return candidates.map(target => {
+    const distractors = shuffleArray(
+      fallbackPool.filter(m => m.MemberID !== target.MemberID)
+    ).slice(0, 3);
+    const options = shuffleArray([target, ...distractors]);
+
+    return {
+      mode: "current-month-birthday",
+      id: `bday-month-${nowMonth}-${target.MemberID}`,
+      title: `🎂 ${monthLabel} Birthday`,
+      prompt: `Whose birthday is in ${monthLabel}?`,
+      hints: buildBirthdayHintsForMember(target, nowMonth),
+      target,
+      options
+    };
+  });
+}
+
 function buildSessionQuestionPool() {
   const trickyQs = getTrickyViewerQuestions();
   const childrenQs = getChildrenCountQuestions();
   const orderQs = getBirthOrderQuestions();
+  const bdayMonthQs = getCurrentMonthBirthdayQuestions();
   const gapQs = getSiblingAgeGapQuestions();
   const playable = getPlayableMembers();
 
@@ -3018,6 +3110,7 @@ function buildSessionQuestionPool() {
     : [];
 
   const buckets = shuffleArray([
+    shuffleArray(bdayMonthQs),
     shuffleArray(trickyQs),
     shuffleArray(gapQs),
     shuffleArray(childrenQs),
@@ -3130,6 +3223,50 @@ function startNextGameRound() {
   gameState.answered = false;
 
   const roundLabel = `Round ${gameState.round} of ${gameState.maxRounds}`;
+
+  if (nextQ.mode === "current-month-birthday") {
+    gameState.currentTarget = {
+      ...nextQ.target,
+      _gameMode: "current-month-birthday",
+      _monthLabel: getMonthName(new Date().getMonth()),
+      _birthdayDate: formatMonthDay(nextQ.target.BirthDate)
+    };
+    gameState.options = nextQ.options;
+
+    container.innerHTML = `
+      <div class="game-header">
+        <div>
+          <h2 style="margin:0;">${nextQ.title}</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
+        </div>
+        <div class="game-stats">
+          <span class="game-pill">⭐ ${gameState.score} pts</span>
+          <span class="game-pill">🔥 ${gameState.streak}</span>
+        </div>
+      </div>
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Hints</div>
+        <ul class="clue-list">
+          ${nextQ.hints.map(h => `<li>${h}</li>`).join("")}
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${gameState.options.map(opt => {
+          const optLabel = opt.Nickname ? `${opt.FullName} (${opt.Nickname})` : opt.FullName;
+          return `
+            <button type="button" class="game-option-btn" data-option-id="${escapeHtml(opt.MemberID)}" onclick="submitGameGuess('${escapeHtml(String(opt.MemberID).replace(/'/g, "\\'"))}')">
+              <span><strong>${escapeHtml(optLabel)}</strong></span>
+              <span class="game-opt-arrow">→</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
 
   if (nextQ.mode === "birth-year") {
     gameState.currentTarget = {
