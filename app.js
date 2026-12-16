@@ -385,7 +385,7 @@ async function fetchMembers() {
         ...m,
         MemberID: String(m.MemberID).trim(),
         FullName: String(m.FullName || m.Nickname || "").trim(),
-        Nickname: String(m.Nickname || "").trim(),
+        Nickname: String(m.Nickname || m.NickName || m.nickName || m.Nick || m.Alias || "").trim(),
         BirthDate: formatBirthDate(m.BirthDate),
         PassedDate: getPassedDateRaw(m),
         MemorialNote: String(m.MemorialNote || m.Tribute || "").trim(),
