@@ -562,19 +562,13 @@ function renderTree() {
 function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex = 0) {
   const spouses = allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === person.MemberID);
   const children = getDirectChildrenOf(person);
-
-  const personTone =
-    person.Role === "Descendant"
-      
-      : activeTone;
-
   const isExpanded = isBranchExpanded(person, spouses);
 
   const childBranches = isExpanded
     ? children
         .map((child, idx) => {
           const orderMeta = children.length > 1 ? { index: idx, total: children.length } : null;
-                    return buildBranchHTML(child, orderMeta, idx);
+          return buildBranchHTML(child, orderMeta, activeTone, idx);
         })
         .filter(Boolean)
     : [];
