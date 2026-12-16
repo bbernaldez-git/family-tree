@@ -580,7 +580,7 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
     return "";
   }
 
-  const safeId = String(person.MemberID).replace(/'/g, "\\'");
+  const safeId = String(person.MemberID).replace(/'/g, "\'");
   const toggleButtonHtml = children.length > 0
     ? `
       <button
@@ -596,11 +596,11 @@ function buildBranchHTML(person, birthOrderInfo, activeTone = null, siblingIndex
 
   let nodeHTML = `<div class="couple-group ${children.length > 0 ? "has-children" : ""} ${isExpanded && childBranches.length > 0 ? "is-branch-expanded" : "is-branch-collapsed"}">`;
   if (personMatches) {
-    nodeHTML += buildCardHTML(person, birthOrderInfo, personTone);
+    nodeHTML += buildCardHTML(person, birthOrderInfo);
   }
   visibleSpouses.forEach(sp => {
     const needsConnector = personMatches || nodeHTML.includes("member-card");
-    nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null, personTone);
+    nodeHTML += `${needsConnector ? `<div class="couple-link"></div>` : ""}` + buildCardHTML(sp, null);
   });
   nodeHTML += `${toggleButtonHtml}</div>`;
 
