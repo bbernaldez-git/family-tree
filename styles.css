@@ -1895,3 +1895,69 @@ html {
     opacity: 1;
   }
 }
+
+
+/* Silky Ease on Showing & Hiding Descendants */
+:root {
+  --ease-silky: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-silky-exit: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tree-root li > ul {
+  transform-origin: top center;
+  transition:
+    opacity 0.28s var(--ease-silky-exit),
+    transform 0.28s var(--ease-silky-exit);
+  will-change: transform, opacity;
+}
+
+.pop-down-enter {
+  transform-origin: top center;
+  animation: silkyBranchShow 0.44s var(--ease-silky) both;
+}
+
+@keyframes silkyBranchShow {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scaleY(0.96);
+  }
+  55% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.tree-root li > ul.branch-collapsing {
+  opacity: 0;
+  transform: translateY(-9px) scaleY(0.96);
+  pointer-events: none;
+  transition:
+    opacity 0.28s var(--ease-silky-exit),
+    transform 0.28s var(--ease-silky-exit);
+}
+
+.branch-toggle-btn {
+  transition:
+    transform 0.28s var(--ease-silky),
+    background-color 0.24s var(--ease-silky),
+    color 0.24s var(--ease-silky),
+    border-color 0.24s var(--ease-silky);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ease-silky: ease;
+    --ease-silky-exit: ease;
+  }
+  .tree-root li > ul,
+  .tree-root li > ul.branch-collapsing,
+  .branch-toggle-btn {
+    transition: none !important;
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
