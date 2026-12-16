@@ -1813,3 +1813,62 @@ label,
 #sport-chips {
   display: none !important;
 }
+
+
+/* Smooth Scrolling & Smooth Descendant Toggle Reveal */
+html {
+  scroll-behavior: smooth;
+}
+
+.tree-viewport {
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+.card-nickname {
+  margin-top: 2px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.tree-root li > ul {
+  transform-origin: top center;
+}
+
+.pop-down-enter {
+  transform-origin: top center;
+  animation: smoothBranchReveal 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes smoothBranchReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scaleY(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.branch-toggle-btn {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  .tree-viewport {
+    scroll-behavior: auto;
+  }
+  .pop-down-enter {
+    animation: none;
+  }
+  .branch-toggle-btn {
+    transition: none;
+  }
+}
