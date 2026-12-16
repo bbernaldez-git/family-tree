@@ -1747,3 +1747,69 @@ label,
 .search-item:hover {
   background: var(--surface-subtle);
 }
+
+
+/* Prevent Input Focus Auto-Zoom & Modal Width Overflow on Mobile */
+.overlay {
+  overflow-x: hidden;
+  max-width: 100vw;
+  box-sizing: border-box;
+}
+
+.modal-card,
+.drawer-card {
+  max-width: min(520px, calc(100vw - 20px));
+  width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+.step-label-short {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  input,
+  select,
+  textarea,
+  .form-group input,
+  .form-group select,
+  .form-group textarea,
+  #search-input {
+    font-size: 16px !important;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .wizard-progress {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: 100%;
+  }
+
+  button.wizard-step-pill {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 7px 6px;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .step-label-full {
+    display: none;
+  }
+
+  .step-label-short {
+    display: inline;
+  }
+}
+
+.chip-row,
+#hobby-chips,
+#sport-chips {
+  display: none !important;
+}
