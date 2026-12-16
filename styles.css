@@ -1581,7 +1581,7 @@ button.wizard-step-pill.done {
 
 
 .member-card {
-  height: 170px;
+  min-height: 170px;
   display: flex;
   flex-direction: column;
   align-items: center;
