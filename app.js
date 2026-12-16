@@ -2,7 +2,7 @@
 // 1. CONFIGURATION
 // ==========================================
 const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbw1Mr9rcVp9PzEjFv90-fYzIHO6JeKoMf_krsIaQrdg3wN3LfHi0SreqDFNkXDFk4JNZQ/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx0TUg36lYtFyYuJfeC-z87BEUGpdVMcnrK7nNRKL9_TXM7nAIzsdUmrP6788So07DW4Q/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "Bernaldez Family Tree",
