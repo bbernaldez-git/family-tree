@@ -2,7 +2,7 @@
 // 1. CONFIGURATION
 // ==========================================
 const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbx0TUg36lYtFyYuJfeC-z87BEUGpdVMcnrK7nNRKL9_TXM7nAIzsdUmrP6788So07DW4Q/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbw1Mr9rcVp9PzEjFv90-fYzIHO6JeKoMf_krsIaQrdg3wN3LfHi0SreqDFNkXDFk4JNZQ/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "Bernaldez Family Tree",
@@ -47,22 +47,43 @@ let gameState = {
 // ==========================================
 // 2. THEME, FILTER, DATE FORMATTING & INITIALIZATION
 // ==========================================
+const VALID_COLOR_THEMES = [
+  "midnight-eucalyptus",
+  "golden-honey-amber",
+  "slate-mist-blue",
+  "antique-rosewood",
+  "botanical-daylight"
+];
+
 function getPreferredTheme() {
-  const saved = localStorage.getItem(THEME_STORAGE_KEY);
-  if (saved === "light" || saved === "dark") return saved;
-  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved && VALID_COLOR_THEMES.includes(saved)) return saved;
+  } catch (e) {}
+  return "midnight-eucalyptus";
+}
+
+function setColorTheme(themeName) {
+  const chosen = VALID_COLOR_THEMES.includes(themeName) ? themeName : "midnight-eucalyptus";
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, chosen);
+  } catch (e) {}
+  applyTheme(chosen);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || getPreferredTheme();
+  const idx = VALID_COLOR_THEMES.indexOf(current);
+  const next = VALID_COLOR_THEMES[(idx + 1) % VALID_COLOR_THEMES.length];
+  setColorTheme(next);
 }
 
 function applyTheme(theme) {
-  const mode = theme === "dark" ? "dark" : "light";
-  document.documentElement.setAttribute("data-theme", mode);
-  const btn = document.getElementById("theme-toggle-btn");
-  if (btn) {
-    btn.textContent = mode === "dark" ? "☀️" : "🌙";
-    btn.title = mode === "dark" ? "Switch to light mode" : "Switch to dark mode";
-    btn.setAttribute("aria-label", btn.title);
+  const chosen = VALID_COLOR_THEMES.includes(theme) ? theme : "midnight-eucalyptus";
+  document.documentElement.setAttribute("data-theme", chosen);
+  const selectEl = document.getElementById("color-theme-select");
+  if (selectEl && selectEl.value !== chosen) {
+    selectEl.value = chosen;
   }
 }
 
@@ -2426,30 +2447,60 @@ async function submitMember(e) {
 // ==========================================
 function handleSearch(query) {
   const box = document.getElementById("search-results");
-  const q = query.trim().toLowerCase();
+  if (!box) return;
+  const q = String(query || "").trim().toLowerCase();
   if (!q) {
+    box.innerHTML = "";
     box.style.display = "none";
     return;
   }
 
-  const matches = allMembers.filter(m =>
-    [m.FullName, m.Nickname, m.Occupation, m.Hobbies, m.Sports, m.City, m.MemorialNote, m.LifeBio]
-      .some(field => (field || "").toLowerCase().includes(q))
-  );
+  const matches = allMembers.filter(m => {
+    const bMonth = getBirthMonthIndex(m.BirthDate);
+    const monthLabel = bMonth !== null ? getMonthName(bMonth).toLowerCase() : "";
+    const fields = [
+      m.FullName,
+      m.Nickname,
+      m.Role,
+      m.Occupation,
+      m.Hobbies,
+      m.Sports,
+      m.City,
+      m.MemorialNote,
+      m.LifeBio,
+      String(getBirthYear(m.BirthDate) || ""),
+      monthLabel
+    ];
+    return fields.some(field => String(field || "").toLowerCase().includes(q));
+  });
 
   box.innerHTML = matches.length
-    ? matches.map(m => {
-        const deceasedTag = isDeceased(m) ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>` : "";
-        return `<div class="search-item" onclick="selectSearch('${m.MemberID}')"><strong>${escapeHtml(m.FullName)}</strong> ${m.Nickname ? `(${escapeHtml(m.Nickname)})` : ''}${deceasedTag} <span style="color:var(--muted); font-size:0.75rem;">${escapeHtml(m.Occupation || '')}</span></div>`;
+    ? matches.slice(0, 12).map(m => {
+        const deceasedTag = isDeceased(m)
+          ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>`
+          : "";
+        const metaHint = [m.Nickname ? `“${m.Nickname}”` : "", m.Occupation || "", m.City || ""]
+          .filter(Boolean)
+          .join(" • ");
+        const safeId = String(m.MemberID || "").replace(/'/g, "\'");
+        return `<div class="search-item" onclick="selectSearch('${safeId}')">
+          <div><strong>${escapeHtml(m.FullName || "")}</strong>${deceasedTag}</div>
+          ${metaHint ? `<div style="color:var(--muted); font-size:0.76rem; margin-top:2px;">${escapeHtml(metaHint)}</div>` : ""}
+        </div>`;
       }).join("")
-    : `<div class="search-item" style="color:var(--muted);">No matches found</div>`;
+    : `<div class="search-item" style="color:var(--muted); cursor:default;">No matching family members found</div>`;
+
   box.style.display = "block";
 }
 
 function selectSearch(id) {
-  document.getElementById("search-results").style.display = "none";
-  document.getElementById("search-input").value = "";
-  focusMember(id);
+  const box = document.getElementById("search-results");
+  const input = document.getElementById("search-input");
+  if (box) box.style.display = "none";
+  if (input) input.value = "";
+  if (id) {
+    focusMember(id, true);
+  }
 }
 
 function applyZoom() {
@@ -2975,10 +3026,91 @@ function shuffleArray(list) {
   return arr;
 }
 
+
+function getBirthMonthIndex(birthDateStr) {
+  const raw = String(birthDateStr || "").trim();
+  if (!raw) return null;
+  const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    const m = parseInt(isoMatch[2], 10);
+    return (m >= 1 && m <= 12) ? m - 1 : null;
+  }
+  const dt = new Date(raw);
+  if (!Number.isNaN(dt.getTime())) {
+    return dt.getMonth();
+  }
+  return null;
+}
+
+function getMonthName(monthIdx) {
+  const names = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  return names[(monthIdx + 12) % 12] || "This Month";
+}
+
+function buildBirthdayHintsForMember(member, currentMonthIdx) {
+  const hints = [];
+  const monthLabel = getMonthName(currentMonthIdx);
+  hints.push(`Celebrates a birthday in <strong>${escapeHtml(monthLabel)}</strong>`);
+
+  const dayLabel = formatMonthDay(member.BirthDate);
+  if (dayLabel) {
+    hints.push(`Birth date: <strong>${escapeHtml(dayLabel)}</strong>`);
+  }
+
+  const roleSummary = getFamilyRoleSummary(member);
+  if (roleSummary) {
+    hints.push(`Family branch: <strong>${escapeHtml(roleSummary)}</strong>`);
+  }
+
+  if (member.Nickname) {
+    hints.push(`Nickname clue: starts with "<strong>${escapeHtml(String(member.Nickname).charAt(0).toUpperCase())}</strong>"`);
+  }
+
+  if (member.City) {
+    hints.push(`Based in <strong>${escapeHtml(member.City)}</strong>`);
+  }
+
+  if (member.Occupation) {
+    hints.push(`Role/Work: <strong>${escapeHtml(member.Occupation)}</strong>`);
+  }
+
+  return hints.slice(0, 4);
+}
+
+function getCurrentMonthBirthdayQuestions() {
+  const nowMonth = new Date().getMonth();
+  const monthLabel = getMonthName(nowMonth);
+  const candidates = allMembers.filter(m => !isDeceased(m) && getBirthMonthIndex(m.BirthDate) === nowMonth);
+  const fallbackPool = allMembers.filter(m => !isDeceased(m));
+
+  if (!candidates.length || fallbackPool.length < 2) return [];
+
+  return candidates.map(target => {
+    const distractors = shuffleArray(
+      fallbackPool.filter(m => m.MemberID !== target.MemberID)
+    ).slice(0, 3);
+    const options = shuffleArray([target, ...distractors]);
+
+    return {
+      mode: "current-month-birthday",
+      id: `bday-month-${nowMonth}-${target.MemberID}`,
+      title: `🎂 ${monthLabel} Birthday`,
+      prompt: `Whose birthday is in ${monthLabel}?`,
+      hints: buildBirthdayHintsForMember(target, nowMonth),
+      target,
+      options
+    };
+  });
+}
+
 function buildSessionQuestionPool() {
   const trickyQs = getTrickyViewerQuestions();
   const childrenQs = getChildrenCountQuestions();
   const orderQs = getBirthOrderQuestions();
+  const bdayMonthQs = getCurrentMonthBirthdayQuestions();
   const gapQs = getSiblingAgeGapQuestions();
   const playable = getPlayableMembers();
 
@@ -2991,6 +3123,7 @@ function buildSessionQuestionPool() {
     : [];
 
   const buckets = shuffleArray([
+    shuffleArray(bdayMonthQs),
     shuffleArray(trickyQs),
     shuffleArray(gapQs),
     shuffleArray(childrenQs),
@@ -3103,6 +3236,50 @@ function startNextGameRound() {
   gameState.answered = false;
 
   const roundLabel = `Round ${gameState.round} of ${gameState.maxRounds}`;
+
+  if (nextQ.mode === "current-month-birthday") {
+    gameState.currentTarget = {
+      ...nextQ.target,
+      _gameMode: "current-month-birthday",
+      _monthLabel: getMonthName(new Date().getMonth()),
+      _birthdayDate: formatMonthDay(nextQ.target.BirthDate)
+    };
+    gameState.options = nextQ.options;
+
+    container.innerHTML = `
+      <div class="game-header">
+        <div>
+          <h2 style="margin:0;">${nextQ.title}</h2>
+          <div class="modal-sub" style="margin:2px 0 0;">${roundLabel} • ${escapeHtml(nextQ.prompt)}</div>
+        </div>
+        <div class="game-stats">
+          <span class="game-pill">⭐ ${gameState.score} pts</span>
+          <span class="game-pill">🔥 ${gameState.streak}</span>
+        </div>
+      </div>
+
+      <div class="clue-box">
+        <div class="section-label" style="margin-top:0;">Hints</div>
+        <ul class="clue-list">
+          ${nextQ.hints.map(h => `<li>${h}</li>`).join("")}
+        </ul>
+      </div>
+
+      <div class="game-options">
+        ${gameState.options.map(opt => {
+          const optLabel = opt.Nickname ? `${opt.FullName} (${opt.Nickname})` : opt.FullName;
+          return `
+            <button type="button" class="game-option-btn" data-option-id="${escapeHtml(opt.MemberID)}" onclick="submitGameGuess('${escapeHtml(String(opt.MemberID).replace(/'/g, "\\'"))}')">
+              <span><strong>${escapeHtml(optLabel)}</strong></span>
+              <span class="game-opt-arrow">→</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+      <div id="game-feedback" class="game-feedback" style="display:none;"></div>
+    `;
+    return;
+  }
 
   if (nextQ.mode === "birth-year") {
     gameState.currentTarget = {
