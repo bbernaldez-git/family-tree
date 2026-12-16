@@ -18,6 +18,23 @@
   --shadow: 0 8px 22px rgba(6, 12, 9, 0.36);
   --shadow-lg: 0 18px 44px rgba(4, 9, 6, 0.56);
 
+  --branch-1-bg: rgba(63, 125, 88, 0.18);
+  --branch-1-border: rgba(126, 196, 152, 0.38);
+
+  --branch-2-bg: rgba(74, 134, 178, 0.18);
+  --branch-2-border: rgba(128, 184, 224, 0.38);
+
+  --branch-3-bg: rgba(196, 146, 78, 0.18);
+  --branch-3-border: rgba(232, 184, 118, 0.38);
+
+  --branch-4-bg: rgba(138, 106, 186, 0.18);
+  --branch-4-border: rgba(182, 152, 228, 0.38);
+
+  --branch-5-bg: rgba(188, 166, 74, 0.18);
+  --branch-5-border: rgba(226, 204, 112, 0.38);
+
+  --branch-6-bg: rgba(66, 156, 150, 0.18);
+  --branch-6-border: rgba(116, 204, 198, 0.38);
 }
 
 [data-theme="golden-honey-amber"] {
@@ -36,6 +53,23 @@
   --shadow: 0 8px 22px rgba(14, 10, 5, 0.38);
   --shadow-lg: 0 18px 44px rgba(10, 7, 3, 0.58);
 
+  --branch-1-bg: rgba(201, 134, 36, 0.18);
+  --branch-1-border: rgba(240, 184, 92, 0.4);
+
+  --branch-2-bg: rgba(168, 112, 52, 0.18);
+  --branch-2-border: rgba(218, 158, 92, 0.38);
+
+  --branch-3-bg: rgba(124, 148, 76, 0.18);
+  --branch-3-border: rgba(176, 202, 122, 0.38);
+
+  --branch-4-bg: rgba(178, 88, 72, 0.18);
+  --branch-4-border: rgba(226, 134, 116, 0.38);
+
+  --branch-5-bg: rgba(214, 166, 54, 0.18);
+  --branch-5-border: rgba(245, 204, 98, 0.4);
+
+  --branch-6-bg: rgba(94, 142, 158, 0.18);
+  --branch-6-border: rgba(144, 192, 208, 0.38);
 }
 
 [data-theme="slate-mist-blue"] {
@@ -54,6 +88,23 @@
   --shadow: 0 8px 22px rgba(6, 10, 16, 0.38);
   --shadow-lg: 0 18px 44px rgba(4, 7, 12, 0.58);
 
+  --branch-1-bg: rgba(59, 120, 184, 0.18);
+  --branch-1-border: rgba(118, 176, 236, 0.4);
+
+  --branch-2-bg: rgba(74, 156, 178, 0.18);
+  --branch-2-border: rgba(126, 206, 228, 0.38);
+
+  --branch-3-bg: rgba(132, 116, 194, 0.18);
+  --branch-3-border: rgba(178, 164, 238, 0.38);
+
+  --branch-4-bg: rgba(196, 134, 84, 0.18);
+  --branch-4-border: rgba(232, 178, 132, 0.38);
+
+  --branch-5-bg: rgba(84, 168, 132, 0.18);
+  --branch-5-border: rgba(134, 214, 178, 0.38);
+
+  --branch-6-bg: rgba(112, 146, 204, 0.18);
+  --branch-6-border: rgba(160, 192, 244, 0.38);
 }
 
 [data-theme="antique-rosewood"] {
@@ -72,6 +123,23 @@
   --shadow: 0 8px 22px rgba(14, 7, 10, 0.38);
   --shadow-lg: 0 18px 44px rgba(10, 5, 7, 0.58);
 
+  --branch-1-bg: rgba(168, 75, 98, 0.18);
+  --branch-1-border: rgba(220, 126, 148, 0.4);
+
+  --branch-2-bg: rgba(186, 126, 86, 0.18);
+  --branch-2-border: rgba(228, 172, 134, 0.38);
+
+  --branch-3-bg: rgba(134, 96, 168, 0.18);
+  --branch-3-border: rgba(182, 144, 214, 0.38);
+
+  --branch-4-bg: rgba(106, 148, 132, 0.18);
+  --branch-4-border: rgba(154, 196, 180, 0.38);
+
+  --branch-5-bg: rgba(204, 156, 84, 0.18);
+  --branch-5-border: rgba(238, 198, 132, 0.38);
+
+  --branch-6-bg: rgba(156, 88, 118, 0.18);
+  --branch-6-border: rgba(206, 136, 166, 0.38);
 }
 
 [data-theme="botanical-daylight"] {
@@ -90,6 +158,23 @@
   --shadow: 0 6px 20px rgba(24, 39, 27, 0.08);
   --shadow-lg: 0 16px 40px rgba(18, 29, 20, 0.18);
 
+  --branch-1-bg: #eef6ef;
+  --branch-1-border: #b7d7bc;
+
+  --branch-2-bg: #eef4fb;
+  --branch-2-border: #bdd2ec;
+
+  --branch-3-bg: #fdf3ea;
+  --branch-3-border: #edd0b4;
+
+  --branch-4-bg: #f6effb;
+  --branch-4-border: #d9c2ec;
+
+  --branch-5-bg: #fef9e7;
+  --branch-5-border: #ead99b;
+
+  --branch-6-bg: #eaf7f6;
+  --branch-6-border: #b4dfdc;
 }
 
 [data-theme="dark"] {
@@ -108,6 +193,23 @@
   --shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.55);
 
+  --branch-1-bg: rgba(74, 140, 92, 0.16);
+  --branch-1-border: rgba(116, 190, 136, 0.38);
+
+  --branch-2-bg: rgba(76, 130, 196, 0.16);
+  --branch-2-border: rgba(124, 176, 238, 0.38);
+
+  --branch-3-bg: rgba(204, 132, 72, 0.16);
+  --branch-3-border: rgba(232, 168, 112, 0.38);
+
+  --branch-4-bg: rgba(146, 98, 196, 0.16);
+  --branch-4-border: rgba(186, 142, 232, 0.38);
+
+  --branch-5-bg: rgba(196, 166, 62, 0.16);
+  --branch-5-border: rgba(228, 198, 96, 0.38);
+
+  --branch-6-bg: rgba(66, 166, 158, 0.16);
+  --branch-6-border: rgba(114, 206, 198, 0.38);
 }
 
 /* ==========================================
@@ -461,10 +563,35 @@ button {
 }
 
 /* Family Branch Color Tones */
+.member-card[data-branch-tone="1"] {
+  background: var(--branch-1-bg);
+  border-color: var(--branch-1-border);
+}
 
+.member-card[data-branch-tone="2"] {
+  background: var(--branch-2-bg);
+  border-color: var(--branch-2-border);
+}
 
+.member-card[data-branch-tone="3"] {
+  background: var(--branch-3-bg);
+  border-color: var(--branch-3-border);
+}
 
+.member-card[data-branch-tone="4"] {
+  background: var(--branch-4-bg);
+  border-color: var(--branch-4-border);
+}
 
+.member-card[data-branch-tone="5"] {
+  background: var(--branch-5-bg);
+  border-color: var(--branch-5-border);
+}
+
+.member-card[data-branch-tone="6"] {
+  background: var(--branch-6-bg);
+  border-color: var(--branch-6-border);
+}
 
 /* Deceased / Memorial Card Styling */
 .member-card.is-deceased {
@@ -1765,14 +1892,4 @@ button.wizard-step-pill.done {
 
 .search-item:hover {
   background: var(--surface-subtle);
-}
-
-
-.member-card {
-  background: var(--surface);
-  border-color: var(--border);
-}
-
-.member-card:hover {
-  border-color: var(--primary);
 }
