@@ -5,7 +5,7 @@ const CONFIG = {
   APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbw1Mr9rcVp9PzEjFv90-fYzIHO6JeKoMf_krsIaQrdg3wN3LfHi0SreqDFNkXDFk4JNZQ/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
-  FAMILY_NAME: "Bernaldez Family Tree",
+  FAMILY_NAME: "PRIMOBER",
   LIVING_BANNER_URL: "https://res.cloudinary.com/di1fg6nu/image/upload/v1797295520/image_4e979e1.jpg"
 };
 
@@ -2426,30 +2426,56 @@ async function submitMember(e) {
 // ==========================================
 function handleSearch(query) {
   const box = document.getElementById("search-results");
-  const q = query.trim().toLowerCase();
+  if (!box) return;
+  const q = String(query || "").trim().toLowerCase();
   if (!q) {
+    box.innerHTML = "";
     box.style.display = "none";
     return;
   }
 
-  const matches = allMembers.filter(m =>
-    [m.FullName, m.Nickname, m.Occupation, m.Hobbies, m.Sports, m.City, m.MemorialNote, m.LifeBio]
-      .some(field => (field || "").toLowerCase().includes(q))
-  );
+  const matches = allMembers.filter(m => {
+    const fields = [
+      m.FullName,
+      m.Nickname,
+      m.Role,
+      m.Occupation,
+      m.Hobbies,
+      m.Sports,
+      m.City,
+      m.MemorialNote,
+      m.LifeBio
+    ];
+    return fields.some(field => String(field || "").toLowerCase().includes(q));
+  });
 
   box.innerHTML = matches.length
-    ? matches.map(m => {
-        const deceasedTag = isDeceased(m) ? ` <span style="color:var(--muted); font-size:0.74rem;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>` : "";
-        return `<div class="search-item" onclick="selectSearch('${m.MemberID}')"><strong>${escapeHtml(m.FullName)}</strong> ${m.Nickname ? `(${escapeHtml(m.Nickname)})` : ''}${deceasedTag} <span style="color:var(--muted); font-size:0.75rem;">${escapeHtml(m.Occupation || '')}</span></div>`;
+    ? matches.slice(0, 12).map(m => {
+        const deceasedTag = isDeceased(m)
+          ? ` <span style="color:var(--muted); font-size:0.74rem; font-style:italic;">🕊️ ${escapeHtml(formatLifespanBadge(m))}</span>`
+          : "";
+        const subMeta = [m.Nickname ? `“${m.Nickname}”` : "", m.Occupation || "", m.City || ""]
+          .filter(Boolean)
+          .join(" • ");
+        const safeId = String(m.MemberID || "").replace(/'/g, "\'");
+        return `<div class="search-item" onclick="selectSearch('${safeId}')">
+          <div><strong>${escapeHtml(m.FullName || "")}</strong>${deceasedTag}</div>
+          ${subMeta ? `<div style="color:var(--muted); font-size:0.76rem; margin-top:2px;">${escapeHtml(subMeta)}</div>` : ""}
+        </div>`;
       }).join("")
-    : `<div class="search-item" style="color:var(--muted);">No matches found</div>`;
+    : `<div class="search-item" style="color:var(--muted); cursor:default;">No matching family members found</div>`;
+
   box.style.display = "block";
 }
 
 function selectSearch(id) {
-  document.getElementById("search-results").style.display = "none";
-  document.getElementById("search-input").value = "";
-  focusMember(id);
+  const box = document.getElementById("search-results");
+  const input = document.getElementById("search-input");
+  if (box) box.style.display = "none";
+  if (input) input.value = "";
+  if (id) {
+    focusMember(id, true);
+  }
 }
 
 function applyZoom() {
