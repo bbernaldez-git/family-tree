@@ -18,6 +18,8 @@
       <span id="header-title">PRIMOBER</span>
     </div>
     <div class="header-actions">
+      <button type="button" class="btn-secondary" onclick="openGalleryModal()">🖼️ Gallery</button>
+      <button type="button" class="btn-secondary notif-btn" id="notif-bell-btn" onclick="toggleNotificationDrawer()" title="Family Notifications" aria-label="Family Notifications">🔔<span id="notif-badge" class="notif-badge" style="display:none;">0</span></button>
       <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Trivia</button>
       <button type="button" class="btn-secondary" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle light/dark mode" aria-label="Toggle light/dark mode">🌙</button>
       <button type="button" class="btn-secondary" onclick="openQrModal()">📱 QR Code</button>
@@ -236,5 +238,78 @@
   </div>
 
   <script src="app.js"></script>
+
+  <!-- Gallery Modal (Events + Photo/Video Contributions) -->
+  <div id="gallery-overlay" class="overlay" style="display:none;" onclick="if(event.target===this) closeGalleryModal();">
+    <div class="modal-card gallery-card" onclick="event.stopPropagation();">
+      <button type="button" class="close-btn" onclick="closeGalleryModal()" aria-label="Close gallery">✕</button>
+      <div class="gallery-header">
+        <div>
+          <h2 class="modal-title">PRIMOBER Gallery</h2>
+          <p class="modal-sub">Create family events and share photos or videos with captions.</p>
+        </div>
+        <button type="button" class="btn-primary" onclick="toggleCreateEventForm()">+ New Event</button>
+      </div>
+
+      <form id="create-event-form" class="gallery-create-form" style="display:none;" onsubmit="createGalleryEvent(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="EventTitle">Event Name *</label>
+            <input type="text" id="EventTitle" placeholder="e.g., Family Reunion 2026" required />
+          </div>
+          <div class="form-group">
+            <label for="EventDate">Event Date</label>
+            <input type="date" id="EventDate" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="EventDesc">Description</label>
+          <input type="text" id="EventDesc" placeholder="Short note about this gathering..." />
+        </div>
+        <div class="wizard-nav">
+          <button type="button" class="btn-secondary" onclick="toggleCreateEventForm(false)">Cancel</button>
+          <button type="submit" class="btn-primary">Create Event</button>
+        </div>
+      </form>
+
+      <div id="gallery-events-bar" class="gallery-events-bar"></div>
+
+      <form id="gallery-upload-form" class="gallery-upload-form" onsubmit="submitGalleryMedia(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="GalleryContributor">Your Name (optional)</label>
+            <input type="text" id="GalleryContributor" placeholder="e.g., Berns" />
+          </div>
+          <div class="form-group">
+            <label for="GalleryFile">Photo or Video *</label>
+            <input type="file" id="GalleryFile" accept="image/*,video/*" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="GalleryCaption">Caption</label>
+          <input type="text" id="GalleryCaption" placeholder="Add a caption for this memory..." />
+        </div>
+        <div class="wizard-nav">
+          <span id="gallery-upload-status" class="muted-status"></span>
+          <button type="submit" id="gallery-upload-btn" class="btn-primary">Upload Memory</button>
+        </div>
+      </form>
+
+      <div id="gallery-media-grid" class="gallery-media-grid"></div>
+    </div>
+  </div>
+
+  <!-- Notification Drawer -->
+  <div id="notif-overlay" class="overlay" style="display:none;" onclick="if(event.target===this) closeNotificationDrawer();">
+    <div class="drawer-card notif-drawer" onclick="event.stopPropagation();">
+      <button type="button" class="close-btn" onclick="closeNotificationDrawer()" aria-label="Close notifications">✕</button>
+      <div class="notif-header">
+        <h2 class="drawer-title">Notifications</h2>
+        <button type="button" class="btn-secondary notif-mark-btn" onclick="markAllNotificationsRead()">Mark all read</button>
+      </div>
+      <div id="notif-list" class="notif-list"></div>
+    </div>
+  </div>
+
 </body>
 </html>
