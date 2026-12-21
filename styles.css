@@ -2143,3 +2143,363 @@ html {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+
+/* Dedicated Full-Page Gallery Showcase & Tree-to-Gallery Panel */
+.view-switcher {
+  display: inline-flex;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.view-tab-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-tab-btn.is-active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.gallery-page-view {
+  width: 100%;
+  min-height: calc(100vh - 76px);
+  padding: 20px 24px 96px;
+  background: var(--bg);
+}
+
+.gallery-page-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.featured-hero {
+  position: relative;
+  width: 100%;
+  height: 360px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #14221a;
+}
+
+.featured-hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.featured-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 18, 14, 0.12) 0%, rgba(10, 18, 14, 0.82) 100%);
+}
+
+.featured-hero-overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 24px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.featured-hero-meta,
+.featured-hero-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.era-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(6px);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.featured-hero-caption {
+  margin: 0;
+  font-size: 1.5rem;
+  color: #ffffff;
+}
+
+.featured-hero-empty {
+  padding: 44px 28px;
+  color: #ffffff;
+}
+
+.section-heading-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.section-heading {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.section-sub {
+  margin: 2px 0 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.section-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.album-shelf-row {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scroll-behavior: smooth;
+}
+
+.album-shelf-card {
+  flex: 0 0 270px;
+  border-radius: 16px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.album-shelf-card.is-active {
+  border-color: var(--primary);
+}
+
+.album-collage {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  height: 102px;
+  background: var(--surface-subtle);
+}
+
+.album-collage-slot {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.album-card-body {
+  padding: 12px;
+}
+
+.album-card-title {
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.album-card-meta {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin: 3px 0 8px;
+}
+
+.album-add-btn {
+  width: 100%;
+  font-size: 0.78rem;
+  padding: 6px 10px;
+}
+
+.sticky-upload-bar {
+  position: sticky;
+  top: 68px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  margin-bottom: 16px;
+}
+
+.drop-zone-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--primary);
+  background: var(--surface-subtle);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drop-zone-pill input[type="file"] {
+  display: none;
+}
+
+.inline-contrib-input,
+.inline-caption-input,
+.inline-event-select {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.84rem;
+}
+
+.inline-contrib-input {
+  width: 140px;
+}
+
+.inline-caption-input {
+  flex: 1 1 200px;
+}
+
+.masonry-grid {
+  column-count: 4;
+  column-gap: 14px;
+}
+
+.masonry-card {
+  break-inside: avoid;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.masonry-media-el {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: pointer;
+}
+
+.masonry-card-body {
+  padding: 10px 12px;
+}
+
+.masonry-caption {
+  font-size: 0.86rem;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+
+.masonry-meta {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+/* Desktop Side Panel / Mobile Bottom Drawer for Relative Gallery */
+.member-gallery-panel {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  width: 340px;
+  max-height: calc(100vh - 96px);
+  z-index: 45;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.member-gallery-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.member-gallery-eyebrow {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.member-gallery-panel-body {
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.member-panel-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.member-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.panel-thumb {
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+@media (max-width: 1024px) {
+  .masonry-grid {
+    column-count: 3;
+  }
+}
+
+@media (max-width: 720px) {
+  .gallery-page-view {
+    padding: 14px 12px 96px;
+  }
+  .featured-hero {
+    height: 250px;
+  }
+  .masonry-grid {
+    column-count: 2;
+    column-gap: 10px;
+  }
+  .member-gallery-panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 62vh;
+    border-radius: 20px 20px 0 0;
+  }
+}
