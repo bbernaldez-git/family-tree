@@ -2,7 +2,7 @@
 // 1. CONFIGURATION
 // ==========================================
 const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbw1Mr9rcVp9PzEjFv90-fYzIHO6JeKoMf_krsIaQrdg3wN3LfHi0SreqDFNkXDFk4JNZQ/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycby35LWgMpY_z0cXQqeo-_yVsaE-ufhZ78XmEGI1i6248ej0QjdLx_1lb9kjb5NKIQB6_g/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "PRIMOBER",
@@ -3731,7 +3731,7 @@ function createGalleryEvent(e) {
   activeGalleryEventId = newEvt.id;
   saveGalleryState();
   if (typeof CONFIG !== "undefined" && CONFIG.APPS_SCRIPT_URL) {
-    fetch(CONFIG.APPS_SCRIPT_URL, { method: "POST", body: JSON.stringify({ action: "createGalleryEvent", event: newEvt }) }).catch(() => {});
+    postWithRetry({ action: "createGalleryEvent", event: newEvt });
   }
   document.getElementById("create-event-form")?.reset();
   toggleCreateEventForm(false);
@@ -3794,8 +3794,8 @@ async function uploadGalleryFileToCloudinary(file) {
 async function submitGalleryMedia(e) {
   e.preventDefault();
   const fileInput = document.getElementById("GalleryFile");
-  const file = fileInput && fileInput.files && fileInput.files[0];
-  if (!file) return;
+  const files = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
+  if (!files.length) return;
 
   const evt = galleryEvents.find(x => x.id === activeGalleryEventId) || galleryEvents[0];
   if (!evt) return;
@@ -3806,36 +3806,59 @@ async function submitGalleryMedia(e) {
   const caption = (document.getElementById("GalleryCaption")?.value || "").trim();
 
   if (btn) btn.disabled = true;
-  if (statusEl) statusEl.textContent = "Uploading...";
+  evt.media = Array.isArray(evt.media) ? evt.media : [];
+
+  let uploadedCount = 0;
+  let videoCount = 0;
 
   try {
-    const uploaded = await uploadGalleryFileToCloudinary(file);
-    evt.media = Array.isArray(evt.media) ? evt.media : [];
-    evt.media.unshift({
-      id: "media-" + Date.now(),
-      url: uploaded.url,
-      mediaType: uploaded.mediaType,
-      caption,
-      contributor,
-      createdAt: new Date().toISOString()
-    });
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (statusEl) statusEl.textContent = `Uploading ${i + 1} of ${files.length}...`;
+
+      const uploaded = await uploadGalleryFileToCloudinary(file);
+      const mediaItem = {
+        id: "media-" + Date.now() + "-" + i,
+        url: uploaded.url,
+        mediaType: uploaded.mediaType,
+        caption,
+        contributor,
+        createdAt: new Date().toISOString()
+      };
+
+      evt.media.unshift(mediaItem);
+      uploadedCount += 1;
+      if (uploaded.mediaType === "video") videoCount += 1;
+
+      if (typeof CONFIG !== "undefined" && CONFIG.APPS_SCRIPT_URL) {
+        postWithRetry({ action: "addGalleryMedia", eventId: evt.id, media: mediaItem });
+      }
+    }
+
     saveGalleryState();
     document.getElementById("gallery-upload-form")?.reset();
-    if (statusEl) statusEl.textContent = "Uploaded!";
+    if (statusEl) {
+      statusEl.textContent = uploadedCount === 1 ? "Uploaded!" : `Uploaded ${uploadedCount} files!`;
+    }
     renderGalleryEventsBar();
     renderGalleryMediaGrid();
 
+    const summaryType = videoCount === uploadedCount ? "video" : (videoCount === 0 ? "photo" : "media");
     pushFamilyNotification({
       type: "gallery",
-      title: uploaded.mediaType === "video" ? "New Video in Gallery" : "New Photo in Gallery",
-      message: `${contributor} added a ${uploaded.mediaType} to "${evt.title}"${caption ? `: “${caption}”` : "."}`,
+      title: uploadedCount === 1
+        ? (videoCount === 1 ? "New Video in Gallery" : "New Photo in Gallery")
+        : `New ${uploadedCount} Memories in Gallery`,
+      message: uploadedCount === 1
+        ? `${contributor} added a ${summaryType} to "${evt.title}"${caption ? `: “${caption}”` : "."}`
+        : `${contributor} added ${uploadedCount} files to "${evt.title}"${caption ? `: “${caption}”` : "."}`,
       targetEventId: evt.id
     });
   } finally {
     if (btn) btn.disabled = false;
     setTimeout(() => {
       if (statusEl) statusEl.textContent = "";
-    }, 2000);
+    }, 2500);
   }
 }
 
@@ -3923,4 +3946,34 @@ async function syncNotificationsFromServer() {
       renderNotificationList();
     }
   } catch (_) {}
+}
+
+
+async function postWithRetry(payload, maxRetries = 2) {
+  if (typeof CONFIG === "undefined" || !CONFIG.APPS_SCRIPT_URL) return false;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(CONFIG.APPS_SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      if (res && res.ok) return true;
+    } catch (_) {}
+    if (attempt < maxRetries) {
+      await new Promise(r => setTimeout(r, 450 * (attempt + 1)));
+    }
+  }
+  return false;
+}
+
+async function refreshGalleryNow() {
+  const statusEl = document.getElementById("gallery-upload-status");
+  if (statusEl) statusEl.textContent = "Syncing...";
+  await Promise.all([syncGalleryFromServer(), syncNotificationsFromServer()]);
+  if (statusEl) {
+    statusEl.textContent = "Synced!";
+    setTimeout(() => {
+      if (statusEl && statusEl.textContent === "Synced!") statusEl.textContent = "";
+    }, 1500);
+  }
 }
