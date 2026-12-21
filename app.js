@@ -3536,22 +3536,13 @@ function loadGalleryState() {
     if (parsed && Array.isArray(parsed.events) && parsed.events.length) {
       galleryEvents = parsed.events;
     } else {
-      galleryEvents = [
-        {
-          id: "evt-default-1",
-          title: "PRIMOBER Gatherings",
-          date: "2026-12-21",
-          description: "Shared family photos and videos across generations.",
-          media: []
-        }
-      ];
+      galleryEvents = [];
     }
   } catch (e) {
-    galleryEvents = [
-      { id: "evt-default-1", title: "PRIMOBER Gatherings", date: "2026-12-21", description: "", media: [] }
-    ];
+    galleryEvents = [];
   }
-  if (!activeGalleryEventId && galleryEvents.length) {
+  prunePrimoberGatheringsEvent();
+      if (!activeGalleryEventId && galleryEvents.length) {
     activeGalleryEventId = galleryEvents[0].id;
   }
 }
@@ -3922,6 +3913,7 @@ async function syncGalleryFromServer() {
       if (!activeGalleryEventId && galleryEvents.length) {
         activeGalleryEventId = galleryEvents[0].id;
       }
+      prunePrimoberGatheringsEvent();
       saveGalleryState();
       renderGalleryEventsBar();
       renderGalleryMediaGrid();
@@ -4124,8 +4116,9 @@ function quickAddToEvent(eventId) {
   activeGalleryEventId = eventId;
   renderAlbumShelves();
   renderGalleryMediaGrid();
-  const input = document.getElementById("GalleryFile");
-  if (input) input.click();
+  toggleGalleryUploadBar(true);
+  const selectEl = document.getElementById("GalleryEventSelect");
+  if (selectEl) selectEl.value = eventId;
 }
 
 function renderGalleryEventsBar() {
@@ -4212,4 +4205,30 @@ function openMemberGalleryPanel(memberId) {
 function closeMemberGalleryPanel() {
   const panel = document.getElementById("member-gallery-panel");
   if (panel) panel.style.display = "none";
+}
+
+
+function prunePrimoberGatheringsEvent() {
+  if (!Array.isArray(galleryEvents)) return;
+  galleryEvents = galleryEvents.filter(ev => {
+    const title = String((ev && ev.title) || "").trim().toLowerCase();
+    const id = String((ev && ev.id) || "").trim().toLowerCase();
+    return title !== "primober gatherings" && id !== "evt-default-1";
+  });
+  if (activeGalleryEventId === "evt-default-1" || !galleryEvents.some(ev => ev.id === activeGalleryEventId)) {
+    activeGalleryEventId = galleryEvents.length ? galleryEvents[0].id : "";
+  }
+}
+
+function toggleGalleryUploadBar(forceState) {
+  const form = document.getElementById("gallery-upload-form");
+  const btn = document.getElementById("toggle-upload-bar-btn");
+  if (!form) return;
+  const shouldShow = typeof forceState === "boolean" ? forceState : form.style.display === "none";
+  form.style.display = shouldShow ? "flex" : "none";
+  if (btn) btn.textContent = shouldShow ? "✕ Close Upload" : "📷 Drop Photos / Videos";
+  if (shouldShow) {
+    const selectEl = document.getElementById("GalleryEventSelect");
+    if (selectEl && activeGalleryEventId) selectEl.value = activeGalleryEventId;
+  }
 }
