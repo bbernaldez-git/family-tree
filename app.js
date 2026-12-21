@@ -3499,6 +3499,81 @@ function locateGameWinnerOnTree(memberId) {
   focusMember(memberId, true);
 }
 
+let lightboxPlaylist = [];
+let lightboxCurrentIndex = -1;
+
+function buildGalleryLightboxPlaylist(activeUrl = "") {
+  const list = [];
+  const seen = new Set();
+  const evt = (typeof galleryEvents !== "undefined")
+    ? (galleryEvents.find(x => x.id === activeGalleryEventId) || galleryEvents[0])
+    : null;
+  const sourceItems = (evt && Array.isArray(evt.media) && evt.media.length)
+    ? evt.media
+    : (typeof getAllGalleryMediaFlat === "function" ? getAllGalleryMediaFlat() : []);
+
+  sourceItems.forEach(item => {
+    if (!item || !item.url || seen.has(item.url)) return;
+    seen.add(item.url);
+    list.push({
+      url: item.url,
+      mediaType: item.mediaType === "video" ? "video" : "image",
+      caption: item.caption || evt?.title || "Family Memory",
+      contributor: item.contributor || ""
+    });
+  });
+
+  if (activeUrl && !seen.has(activeUrl)) {
+    const isVid = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(activeUrl);
+    list.unshift({ url: activeUrl, mediaType: isVid ? "video" : "image", caption: "Family Memory", contributor: "" });
+  }
+  return list;
+}
+
+function closePhotoLightbox() {
+  const box = document.getElementById("photo-lightbox");
+  if (!box) return;
+  const vid = box.querySelector("video");
+  if (vid) {
+    try { vid.pause(); } catch (_) {}
+  }
+  box.style.display = "none";
+}
+
+function stepPhotoLightbox(delta, event) {
+  if (event) event.stopPropagation();
+  if (!lightboxPlaylist.length) return;
+  const len = lightboxPlaylist.length;
+  lightboxCurrentIndex = (lightboxCurrentIndex + delta + len) % len;
+  renderPhotoLightboxSlide();
+}
+
+function renderPhotoLightboxSlide() {
+  const box = document.getElementById("photo-lightbox");
+  if (!box || !lightboxPlaylist.length) return;
+  const item = lightboxPlaylist[lightboxCurrentIndex] || lightboxPlaylist[0];
+  const hasMultiple = lightboxPlaylist.length > 1;
+  const captionParts = [item.caption, item.contributor ? `Shared by ${item.contributor}` : ""].filter(Boolean);
+  const captionLine = captionParts.join(" • ");
+
+  const mediaEl = item.mediaType === "video"
+    ? `<video src="${escapeHtml(item.url)}" class="photo-lightbox-video" controls autoplay playsinline onclick="event.stopPropagation();"></video>`
+    : `<img src="${escapeHtml(item.url)}" class="photo-lightbox-img" alt="${escapeHtml(item.caption || "Family Photo")}" onclick="event.stopPropagation();" />`;
+
+  box.innerHTML = `
+    <button type="button" class="lightbox-close-btn" onclick="closePhotoLightbox()" aria-label="Close viewer">✕</button>
+    ${hasMultiple ? `<button type="button" class="lightbox-nav-btn is-prev" onclick="stepPhotoLightbox(-1, event)" aria-label="Previous media">‹</button>` : ""}
+    <div class="lightbox-stage" onclick="closePhotoLightbox()">
+      ${mediaEl}
+      <div class="lightbox-footer" onclick="event.stopPropagation();">
+        ${captionLine ? `<div class="photo-lightbox-caption">${escapeHtml(captionLine)}</div>` : ""}
+        ${hasMultiple ? `<div class="lightbox-counter">${lightboxCurrentIndex + 1} / ${lightboxPlaylist.length}</div>` : ""}
+      </div>
+    </div>
+    ${hasMultiple ? `<button type="button" class="lightbox-nav-btn is-next" onclick="stepPhotoLightbox(1, event)" aria-label="Next media">›</button>` : ""}
+  `;
+}
+
 function openPhotoLightbox(photoUrl, captionText) {
   if (!photoUrl) return;
   let box = document.getElementById("photo-lightbox");
@@ -3506,14 +3581,30 @@ function openPhotoLightbox(photoUrl, captionText) {
     box = document.createElement("div");
     box.id = "photo-lightbox";
     box.className = "photo-lightbox-overlay";
-    box.onclick = () => { box.style.display = "none"; };
+    box.onclick = () => closePhotoLightbox();
     document.body.appendChild(box);
   }
-  box.innerHTML = `
-    <img src="${escapeHtml(photoUrl)}" class="photo-lightbox-img" alt="${escapeHtml(captionText || "Family Photo")}" />
-    ${captionText ? `<div class="photo-lightbox-caption">${escapeHtml(captionText)}</div>` : ""}
-  `;
+
+  lightboxPlaylist = buildGalleryLightboxPlaylist(photoUrl);
+  const foundIdx = lightboxPlaylist.findIndex(x => x.url === photoUrl);
+  lightboxCurrentIndex = foundIdx >= 0 ? foundIdx : 0;
+  if (captionText && lightboxPlaylist[lightboxCurrentIndex] && !lightboxPlaylist[lightboxCurrentIndex].caption) {
+    lightboxPlaylist[lightboxCurrentIndex].caption = captionText;
+  }
+
+  renderPhotoLightboxSlide();
   box.style.display = "flex";
+}
+
+if (!window.__primoberLightboxKeyBound) {
+  window.__primoberLightboxKeyBound = true;
+  document.addEventListener("keydown", (e) => {
+    const box = document.getElementById("photo-lightbox");
+    if (!box || box.style.display === "none" || !box.style.display) return;
+    if (e.key === "ArrowLeft") stepPhotoLightbox(-1, e);
+    else if (e.key === "ArrowRight") stepPhotoLightbox(1, e);
+    else if (e.key === "Escape") closePhotoLightbox();
+  });
 }
 
 
@@ -4140,7 +4231,7 @@ function renderGalleryMediaGrid() {
     const safeUrl = String(item.url || "").replace(/'/g, "\'");
     const safeCaption = String(item.caption || evt.title || "").replace(/'/g, "\'");
     const mediaHtml = item.mediaType === "video"
-      ? `<video src="${escapeHtml(item.url)}" controls playsinline preload="metadata" class="masonry-media-el"></video>`
+      ? `<div class="masonry-video-wrap"><video src="${escapeHtml(item.url)}" controls playsinline preload="metadata" class="masonry-media-el"></video><button type="button" class="video-expand-btn" onclick="event.stopPropagation(); openPhotoLightbox('${safeUrl}', '${safeCaption}')">⛶ View</button></div>`
       : `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.caption || evt.title)}" class="masonry-media-el" onclick="openPhotoLightbox('${safeUrl}', '${safeCaption}')" />`;
     return `
       <article class="masonry-card">
