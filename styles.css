@@ -2538,3 +2538,11 @@ html {
     font-size: 0.72rem;
   }
 }
+
+
+.gallery-wall-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
