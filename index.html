@@ -248,7 +248,7 @@
           <h2 class="modal-title">PRIMOBER Gallery</h2>
           <p class="modal-sub">Create family events and share photos or videos with captions.</p>
         </div>
-        <button type="button" class="btn-primary" onclick="toggleCreateEventForm()">+ New Event</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="btn-secondary" onclick="refreshGalleryNow()">↻ Sync</button><button type="button" class="btn-primary" onclick="toggleCreateEventForm()">+ New Event</button></div>
       </div>
 
       <form id="create-event-form" class="gallery-create-form" style="display:none;" onsubmit="createGalleryEvent(event)">
@@ -281,8 +281,8 @@
             <input type="text" id="GalleryContributor" placeholder="e.g., Berns" />
           </div>
           <div class="form-group">
-            <label for="GalleryFile">Photo or Video *</label>
-            <input type="file" id="GalleryFile" accept="image/*,video/*" required />
+            <label for="GalleryFile">Photos or Videos *</label>
+            <input type="file" id="GalleryFile" accept="image/*,video/*" multiple required />
           </div>
         </div>
         <div class="form-group">
