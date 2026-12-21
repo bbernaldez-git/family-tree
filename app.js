@@ -358,6 +358,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   initTreeDragToPan();
   window.addEventListener("resize", syncMobileSearchActions);
 
+  loadGalleryState();
+  loadNotificationsState();
+  syncGalleryFromServer();
+  syncNotificationsFromServer();
+  setInterval(() => { syncGalleryFromServer(); syncNotificationsFromServer(); }, 30000);
   await fetchMembers();
 
   const params = new URLSearchParams(window.location.search);
@@ -2404,6 +2409,7 @@ async function submitMember(e) {
       await fetchMembers();
 
       if (!isEdit) {
+        pushFamilyNotification({ type: "member", title: "New Family Member Joined", message: `${payload.FullName || payload.Nickname} joined PRIMOBER.`, targetMemberId: result.memberId || "" });
         const createdMember = allMembers.find(m => m.MemberID === result.memberId) || {
           FullName: payload.FullName,
           Nickname: payload.Nickname,
@@ -3508,4 +3514,413 @@ function openPhotoLightbox(photoUrl, captionText) {
     ${captionText ? `<div class="photo-lightbox-caption">${escapeHtml(captionText)}</div>` : ""}
   `;
   box.style.display = "flex";
+}
+
+
+// ==========================================
+// GALLERY EVENTS, MEDIA CONTRIBUTIONS & NOTIFICATIONS
+// ==========================================
+const GALLERY_STORAGE_KEY = "primober_gallery_v1";
+const NOTIF_STORAGE_KEY = "primober_notifications_v1";
+const NOTIF_READ_KEY = "primober_notifications_read_v1";
+
+let galleryEvents = [];
+let activeGalleryEventId = "";
+let familyNotifications = [];
+let readNotificationIds = new Set();
+
+function loadGalleryState() {
+  try {
+    const raw = localStorage.getItem(GALLERY_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && Array.isArray(parsed.events) && parsed.events.length) {
+      galleryEvents = parsed.events;
+    } else {
+      galleryEvents = [
+        {
+          id: "evt-default-1",
+          title: "PRIMOBER Gatherings",
+          date: "2026-12-21",
+          description: "Shared family photos and videos across generations.",
+          media: []
+        }
+      ];
+    }
+  } catch (e) {
+    galleryEvents = [
+      { id: "evt-default-1", title: "PRIMOBER Gatherings", date: "2026-12-21", description: "", media: [] }
+    ];
+  }
+  if (!activeGalleryEventId && galleryEvents.length) {
+    activeGalleryEventId = galleryEvents[0].id;
+  }
+}
+
+function saveGalleryState() {
+  try {
+    localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify({ events: galleryEvents }));
+  } catch (e) {}
+}
+
+function loadNotificationsState() {
+  try {
+    const rawRead = localStorage.getItem(NOTIF_READ_KEY);
+    readNotificationIds = new Set(rawRead ? JSON.parse(rawRead) : []);
+  } catch (e) {
+    readNotificationIds = new Set();
+  }
+  try {
+    const raw = localStorage.getItem(NOTIF_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    familyNotifications = Array.isArray(list) ? list : [];
+  } catch (e) {
+    familyNotifications = [];
+  }
+  renderNotificationBadge();
+}
+
+function saveNotificationsState() {
+  try {
+    localStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify(familyNotifications.slice(0, 80)));
+    localStorage.setItem(NOTIF_READ_KEY, JSON.stringify(Array.from(readNotificationIds)));
+  } catch (e) {}
+  renderNotificationBadge();
+}
+
+function pushFamilyNotification({ type, title, message, targetEventId = "", targetMemberId = "" }) {
+  const item = {
+    id: "notif-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+    type: type || "activity",
+    title: String(title || "Family Update").trim(),
+    message: String(message || "").trim(),
+    createdAt: new Date().toISOString(),
+    targetEventId,
+    targetMemberId
+  };
+  familyNotifications.unshift(item);
+  saveNotificationsState();
+
+  if (typeof CONFIG !== "undefined" && CONFIG.APPS_SCRIPT_URL) {
+    fetch(CONFIG.APPS_SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({ action: "addNotification", notification: item })
+    }).catch(() => {});
+  }
+}
+
+function renderNotificationBadge() {
+  const badge = document.getElementById("notif-badge");
+  if (!badge) return;
+  const unread = familyNotifications.filter(n => !readNotificationIds.has(n.id)).length;
+  if (unread > 0) {
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.style.display = "inline-flex";
+  } else {
+    badge.style.display = "none";
+  }
+}
+
+function toggleNotificationDrawer() {
+  const overlay = document.getElementById("notif-overlay");
+  if (!overlay) return;
+  if (overlay.style.display === "flex") {
+    closeNotificationDrawer();
+  } else {
+    renderNotificationList();
+    overlay.style.display = "flex";
+  }
+}
+
+function closeNotificationDrawer() {
+  const overlay = document.getElementById("notif-overlay");
+  if (overlay) overlay.style.display = "none";
+}
+
+function markAllNotificationsRead() {
+  familyNotifications.forEach(n => readNotificationIds.add(n.id));
+  saveNotificationsState();
+  renderNotificationList();
+}
+
+function handleNotificationClick(notifId) {
+  readNotificationIds.add(notifId);
+  saveNotificationsState();
+  const notif = familyNotifications.find(n => n.id === notifId);
+  closeNotificationDrawer();
+  if (!notif) return;
+  if (notif.targetEventId) {
+    activeGalleryEventId = notif.targetEventId;
+    openGalleryModal();
+  } else if (notif.targetMemberId && typeof openProfile === "function") {
+    openProfile(notif.targetMemberId);
+  }
+}
+
+function renderNotificationList() {
+  const listEl = document.getElementById("notif-list");
+  if (!listEl) return;
+  if (!familyNotifications.length) {
+    listEl.innerHTML = `<div class="notif-empty">No notifications yet. New members, gallery events, and photo/video uploads will appear here.</div>`;
+    return;
+  }
+  listEl.innerHTML = familyNotifications.map(n => {
+    const isUnread = !readNotificationIds.has(n.id);
+    const icon = n.type === "member" ? "🌱" : (n.type === "event" ? "📅" : "🖼️");
+    const timeLabel = n.createdAt ? new Date(n.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+    return `
+      <div class="notif-item ${isUnread ? "is-unread" : ""}" onclick="handleNotificationClick('${escapeHtml(n.id)}')">
+        <div class="notif-icon">${icon}</div>
+        <div class="notif-body">
+          <div class="notif-title">${escapeHtml(n.title)}</div>
+          <div class="notif-msg">${escapeHtml(n.message)}</div>
+          <div class="notif-time">${escapeHtml(timeLabel)}</div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function openGalleryModal() {
+  loadGalleryState();
+  const overlay = document.getElementById("gallery-overlay");
+  if (!overlay) return;
+  const viewer = (typeof allMembers !== "undefined" && typeof viewerId !== "undefined")
+    ? allMembers.find(m => m.MemberID === viewerId)
+    : null;
+  const contribInput = document.getElementById("GalleryContributor");
+  if (contribInput && viewer && !contribInput.value) {
+    contribInput.value = viewer.Nickname || viewer.FullName || "";
+  }
+  renderGalleryEventsBar();
+  renderGalleryMediaGrid();
+  overlay.style.display = "flex";
+}
+
+function closeGalleryModal() {
+  const overlay = document.getElementById("gallery-overlay");
+  if (overlay) overlay.style.display = "none";
+}
+
+function toggleCreateEventForm(forceState) {
+  const form = document.getElementById("create-event-form");
+  if (!form) return;
+  const show = typeof forceState === "boolean" ? forceState : form.style.display === "none";
+  form.style.display = show ? "block" : "none";
+  if (show) {
+    const dateInput = document.getElementById("EventDate");
+    if (dateInput && !dateInput.value) {
+      dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+  }
+}
+
+function createGalleryEvent(e) {
+  e.preventDefault();
+  const title = (document.getElementById("EventTitle")?.value || "").trim();
+  if (!title) return;
+  const date = (document.getElementById("EventDate")?.value || "").trim();
+  const description = (document.getElementById("EventDesc")?.value || "").trim();
+  const newEvt = {
+    id: "evt-" + Date.now(),
+    title,
+    date,
+    description,
+    media: []
+  };
+  galleryEvents.unshift(newEvt);
+  activeGalleryEventId = newEvt.id;
+  saveGalleryState();
+  if (typeof CONFIG !== "undefined" && CONFIG.APPS_SCRIPT_URL) {
+    fetch(CONFIG.APPS_SCRIPT_URL, { method: "POST", body: JSON.stringify({ action: "createGalleryEvent", event: newEvt }) }).catch(() => {});
+  }
+  document.getElementById("create-event-form")?.reset();
+  toggleCreateEventForm(false);
+  renderGalleryEventsBar();
+  renderGalleryMediaGrid();
+
+  pushFamilyNotification({
+    type: "event",
+    title: "New Gallery Event",
+    message: `"${title}"${date ? ` (${date})` : ""} was created. Add photos and videos!`,
+    targetEventId: newEvt.id
+  });
+}
+
+function selectGalleryEvent(eventId) {
+  activeGalleryEventId = eventId;
+  renderGalleryEventsBar();
+  renderGalleryMediaGrid();
+}
+
+function renderGalleryEventsBar() {
+  const bar = document.getElementById("gallery-events-bar");
+  if (!bar) return;
+  bar.innerHTML = galleryEvents.map(evt => {
+    const active = evt.id === activeGalleryEventId;
+    const count = Array.isArray(evt.media) ? evt.media.length : 0;
+    return `
+      <button type="button" class="gallery-event-pill ${active ? "active" : ""}" onclick="selectGalleryEvent('${escapeHtml(evt.id)}')">
+        <span>${escapeHtml(evt.title)}</span>
+        <span class="gallery-event-count">${count}</span>
+      </button>
+    `;
+  }).join("");
+}
+
+async function uploadGalleryFileToCloudinary(file) {
+  const isVideo = file.type && file.type.startsWith("video/");
+  const resourceType = isVideo ? "video" : "image";
+  if (typeof CONFIG !== "undefined" && CONFIG.CLOUDINARY_CLOUD_NAME && CONFIG.CLOUDINARY_UPLOAD_PRESET) {
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("upload_preset", CONFIG.CLOUDINARY_UPLOAD_PRESET);
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${CONFIG.CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`, {
+        method: "POST",
+        body: formData
+      });
+      const data = await res.json();
+      if (data && data.secure_url) {
+        return { url: data.secure_url, mediaType: isVideo ? "video" : "image" };
+      }
+    } catch (err) {
+      console.warn("Cloudinary gallery upload fallback:", err);
+    }
+  }
+  const objectUrl = URL.createObjectURL(file);
+  return { url: objectUrl, mediaType: isVideo ? "video" : "image" };
+}
+
+async function submitGalleryMedia(e) {
+  e.preventDefault();
+  const fileInput = document.getElementById("GalleryFile");
+  const file = fileInput && fileInput.files && fileInput.files[0];
+  if (!file) return;
+
+  const evt = galleryEvents.find(x => x.id === activeGalleryEventId) || galleryEvents[0];
+  if (!evt) return;
+
+  const btn = document.getElementById("gallery-upload-btn");
+  const statusEl = document.getElementById("gallery-upload-status");
+  const contributor = (document.getElementById("GalleryContributor")?.value || "").trim() || "Family Member";
+  const caption = (document.getElementById("GalleryCaption")?.value || "").trim();
+
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = "Uploading...";
+
+  try {
+    const uploaded = await uploadGalleryFileToCloudinary(file);
+    evt.media = Array.isArray(evt.media) ? evt.media : [];
+    evt.media.unshift({
+      id: "media-" + Date.now(),
+      url: uploaded.url,
+      mediaType: uploaded.mediaType,
+      caption,
+      contributor,
+      createdAt: new Date().toISOString()
+    });
+    saveGalleryState();
+    document.getElementById("gallery-upload-form")?.reset();
+    if (statusEl) statusEl.textContent = "Uploaded!";
+    renderGalleryEventsBar();
+    renderGalleryMediaGrid();
+
+    pushFamilyNotification({
+      type: "gallery",
+      title: uploaded.mediaType === "video" ? "New Video in Gallery" : "New Photo in Gallery",
+      message: `${contributor} added a ${uploaded.mediaType} to "${evt.title}"${caption ? `: “${caption}”` : "."}`,
+      targetEventId: evt.id
+    });
+  } finally {
+    if (btn) btn.disabled = false;
+    setTimeout(() => {
+      if (statusEl) statusEl.textContent = "";
+    }, 2000);
+  }
+}
+
+function renderGalleryMediaGrid() {
+  const grid = document.getElementById("gallery-media-grid");
+  if (!grid) return;
+  const evt = galleryEvents.find(x => x.id === activeGalleryEventId) || galleryEvents[0];
+  if (!evt) {
+    grid.innerHTML = `<div class="gallery-empty">Create an event above to start sharing photos and videos.</div>`;
+    return;
+  }
+
+  const items = Array.isArray(evt.media) ? evt.media : [];
+  const metaHtml = `<div class="gallery-event-meta"><strong>${escapeHtml(evt.title)}</strong>${evt.date ? ` • ${escapeHtml(evt.date)}` : ""}${evt.description ? ` — ${escapeHtml(evt.description)}` : ""}</div>`;
+
+  if (!items.length) {
+    grid.innerHTML = `${metaHtml}<div class="gallery-empty">No photos or videos in this event yet. Be the first to contribute!</div>`;
+    return;
+  }
+
+  grid.innerHTML = metaHtml + `<div class="gallery-grid">` + items.map(item => {
+    const mediaHtml = item.mediaType === "video"
+      ? `<video src="${escapeHtml(item.url)}" controls playsinline preload="metadata" class="gallery-media-el"></video>`
+      : `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.caption || evt.title)}" class="gallery-media-el" onclick="openPhotoLightbox('${escapeHtml(item.url)}', '${escapeHtml(item.caption || "")}')" />`;
+    return `
+      <div class="gallery-item-card">
+        ${mediaHtml}
+        <div class="gallery-item-body">
+          ${item.caption ? `<div class="gallery-item-caption">${escapeHtml(item.caption)}</div>` : ""}
+          <div class="gallery-item-author">Shared by ${escapeHtml(item.contributor || "Family Member")}</div>
+        </div>
+      </div>
+    `;
+  }).join("") + `</div>`;
+}
+
+
+// Shared cross-device sync helpers (merges Apps Script sheet data with localStorage fallback)
+async function syncGalleryFromServer() {
+  if (typeof CONFIG === "undefined" || !CONFIG.APPS_SCRIPT_URL) return;
+  try {
+    const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getGallery`, { cache: "no-store" });
+    const data = await res.json();
+    if (data && Array.isArray(data.events) && data.events.length) {
+      const byId = new Map();
+      galleryEvents.forEach(ev => byId.set(ev.id, ev));
+      data.events.forEach(ev => {
+        const existing = byId.get(ev.id);
+        const serverMedia = Array.isArray(ev.media) ? ev.media : [];
+        const localMedia = existing && Array.isArray(existing.media) ? existing.media : [];
+        const mergedMap = new Map();
+        [...serverMedia, ...localMedia].forEach(m => {
+          if (m && m.id) mergedMap.set(m.id, m);
+        });
+        byId.set(ev.id, {
+          ...ev,
+          media: Array.from(mergedMap.values())
+        });
+      });
+      galleryEvents = Array.from(byId.values());
+      if (!activeGalleryEventId && galleryEvents.length) {
+        activeGalleryEventId = galleryEvents[0].id;
+      }
+      saveGalleryState();
+      renderGalleryEventsBar();
+      renderGalleryMediaGrid();
+    }
+  } catch (_) {}
+}
+
+async function syncNotificationsFromServer() {
+  if (typeof CONFIG === "undefined" || !CONFIG.APPS_SCRIPT_URL) return;
+  try {
+    const res = await fetch(`${CONFIG.APPS_SCRIPT_URL}?action=getNotifications`, { cache: "no-store" });
+    const data = await res.json();
+    if (data && Array.isArray(data.notifications) && data.notifications.length) {
+      const merged = new Map();
+      [...data.notifications, ...familyNotifications].forEach(n => {
+        if (n && n.id) merged.set(n.id, n);
+      });
+      familyNotifications = Array.from(merged.values()).sort((a, b) =>
+        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+      );
+      saveNotificationsState();
+      renderNotificationList();
+    }
+  } catch (_) {}
 }
