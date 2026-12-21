@@ -3977,3 +3977,239 @@ async function refreshGalleryNow() {
     }, 1500);
   }
 }
+
+
+// ==========================================
+// DEDICATED FULL-PAGE GALLERY V2 + TREE PANEL
+// ==========================================
+let activePrimaryView = "tree";
+let featuredMemoryIndex = 0;
+
+function switchPrimaryView(viewName) {
+  activePrimaryView = viewName === "gallery" ? "gallery" : "tree";
+  const treeBtn = document.getElementById("tab-tree-btn");
+  const galBtn = document.getElementById("tab-gallery-btn");
+  const galleryView = document.getElementById("gallery-view");
+  const treeViewport = document.querySelector(".tree-viewport");
+  const toolbar = document.querySelector(".tree-toolbar, .search-bar-wrap, .canvas-controls");
+
+  if (treeBtn) treeBtn.classList.toggle("is-active", activePrimaryView === "tree");
+  if (galBtn) galBtn.classList.toggle("is-active", activePrimaryView === "gallery");
+
+  if (galleryView) {
+    galleryView.style.display = activePrimaryView === "gallery" ? "block" : "none";
+  }
+  if (treeViewport) {
+    treeViewport.style.display = activePrimaryView === "tree" ? "" : "none";
+  }
+  if (toolbar) {
+    toolbar.style.display = activePrimaryView === "tree" ? "" : "none";
+  }
+
+  if (activePrimaryView === "gallery") {
+    loadGalleryState();
+    renderGalleryShowcase();
+    syncGalleryFromServer();
+  }
+}
+
+function openGalleryModal() {
+  switchPrimaryView("gallery");
+}
+
+function closeGalleryModal() {
+  switchPrimaryView("tree");
+}
+
+function getAllGalleryMediaFlat() {
+  const flat = [];
+  (galleryEvents || []).forEach(evt => {
+    const items = Array.isArray(evt.media) ? evt.media : [];
+    items.forEach(item => {
+      flat.push({
+        ...item,
+        eventId: evt.id,
+        eventTitle: evt.title,
+        eventDate: evt.date || ""
+      });
+    });
+  });
+  return flat;
+}
+
+function renderFeaturedMemoryHero() {
+  const hero = document.getElementById("featured-memory-hero");
+  if (!hero) return;
+  const allMedia = getAllGalleryMediaFlat().filter(m => m.mediaType !== "video" && m.url);
+  if (!allMedia.length) {
+    hero.innerHTML = `
+      <div class="featured-hero-empty">
+        <span class="era-badge">On This Day • PRIMOBER</span>
+        <h2>Featured Family Memory</h2>
+        <p>Upload your first reunion or vintage photo below to spotlight it in the hero banner.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const item = allMedia[featuredMemoryIndex % allMedia.length];
+  const yearMatch = String(item.eventDate || item.createdAt || "").match(/(\d{4})/);
+  const eraLabel = yearMatch ? `${yearMatch[1]} • ${item.eventTitle}` : item.eventTitle;
+  const safeUrl = String(item.url || "").replace(/'/g, "\'");
+  const safeCaption = String(item.caption || item.eventTitle || "").replace(/'/g, "\'");
+
+  hero.innerHTML = `
+    <img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.caption || item.eventTitle)}" class="featured-hero-img" />
+    <div class="featured-hero-scrim"></div>
+    <div class="featured-hero-overlay">
+      <div class="featured-hero-meta">
+        <span class="era-badge">On This Day • ${escapeHtml(eraLabel)}</span>
+        <button type="button" class="btn-secondary hero-cycle-btn" onclick="cycleFeaturedMemory()">Next Memory</button>
+      </div>
+      <h2 class="featured-hero-caption">${escapeHtml(item.caption || item.eventTitle || "Family Memory")}</h2>
+      <div class="featured-hero-footer">
+        <span class="featured-hero-author">Shared by ${escapeHtml(item.contributor || "Family Member")}</span>
+        <button type="button" class="btn-primary" onclick="openPhotoLightbox('${safeUrl}', '${safeCaption}')">View Full Story</button>
+      </div>
+    </div>
+  `;
+}
+
+function cycleFeaturedMemory() {
+  featuredMemoryIndex += 1;
+  renderFeaturedMemoryHero();
+}
+
+function renderAlbumShelves() {
+  const shelf = document.getElementById("gallery-events-shelf");
+  const selectEl = document.getElementById("GalleryEventSelect");
+  if (selectEl) {
+    selectEl.innerHTML = (galleryEvents || []).map(evt =>
+      `<option value="${escapeHtml(evt.id)}" ${evt.id === activeGalleryEventId ? "selected" : ""}>${escapeHtml(evt.title)}</option>`
+    ).join("");
+    selectEl.onchange = () => {
+      activeGalleryEventId = selectEl.value;
+      renderAlbumShelves();
+      renderGalleryMediaGrid();
+    };
+  }
+
+  if (!shelf) return;
+  shelf.innerHTML = (galleryEvents || []).map(evt => {
+    const items = Array.isArray(evt.media) ? evt.media : [];
+    const active = evt.id === activeGalleryEventId;
+    const previews = [0, 1, 2].map(i => {
+      const m = items[i];
+      if (!m || !m.url) return `<div class="album-collage-slot empty"></div>`;
+      if (m.mediaType === "video") {
+        return `<video src="${escapeHtml(m.url)}" class="album-collage-slot" muted preload="metadata"></video>`;
+      }
+      return `<img src="${escapeHtml(m.url)}" alt="${escapeHtml(evt.title)}" class="album-collage-slot" />`;
+    }).join("");
+
+    return `
+      <div class="album-shelf-card ${active ? "is-active" : ""}" onclick="selectGalleryEvent('${escapeHtml(evt.id)}')">
+        <div class="album-collage">${previews}</div>
+        <div class="album-card-body">
+          <div class="album-card-title">${escapeHtml(evt.title)}</div>
+          <div class="album-card-meta">${escapeHtml(evt.date || "Family Album")} • ${items.length} ${items.length === 1 ? "item" : "items"}</div>
+          <button type="button" class="btn-secondary album-add-btn" onclick="event.stopPropagation(); quickAddToEvent('${escapeHtml(evt.id)}')">+ Add Photos</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function quickAddToEvent(eventId) {
+  activeGalleryEventId = eventId;
+  renderAlbumShelves();
+  renderGalleryMediaGrid();
+  const input = document.getElementById("GalleryFile");
+  if (input) input.click();
+}
+
+function renderGalleryEventsBar() {
+  renderAlbumShelves();
+}
+
+function renderGalleryMediaGrid() {
+  const grid = document.getElementById("gallery-media-grid");
+  if (!grid) return;
+  const evt = (galleryEvents || []).find(x => x.id === activeGalleryEventId) || (galleryEvents && galleryEvents[0]);
+  const items = evt && Array.isArray(evt.media) ? evt.media : [];
+
+  if (!items.length) {
+    grid.innerHTML = `<div class="gallery-empty">No photos or videos in <strong>${escapeHtml(evt ? evt.title : "this event")}</strong> yet. Drop files above to contribute!</div>`;
+    return;
+  }
+
+  grid.innerHTML = items.map(item => {
+    const safeUrl = String(item.url || "").replace(/'/g, "\'");
+    const safeCaption = String(item.caption || evt.title || "").replace(/'/g, "\'");
+    const mediaHtml = item.mediaType === "video"
+      ? `<video src="${escapeHtml(item.url)}" controls playsinline preload="metadata" class="masonry-media-el"></video>`
+      : `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.caption || evt.title)}" class="masonry-media-el" onclick="openPhotoLightbox('${safeUrl}', '${safeCaption}')" />`;
+    return `
+      <article class="masonry-card">
+        ${mediaHtml}
+        <div class="masonry-card-body">
+          ${item.caption ? `<div class="masonry-caption">${escapeHtml(item.caption)}</div>` : ""}
+          <div class="masonry-meta">${escapeHtml(evt.title)} • ${escapeHtml(item.contributor || "Family Member")}</div>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderGalleryShowcase() {
+  renderFeaturedMemoryHero();
+  renderAlbumShelves();
+  renderGalleryMediaGrid();
+}
+
+function openMemberGalleryPanel(memberId) {
+  loadGalleryState();
+  const panel = document.getElementById("member-gallery-panel");
+  const titleEl = document.getElementById("member-gallery-panel-title");
+  const bodyEl = document.getElementById("member-gallery-panel-body");
+  if (!panel || !titleEl || !bodyEl) return;
+
+  const member = (typeof allMembers !== "undefined")
+    ? allMembers.find(m => String(m.MemberID) === String(memberId))
+    : null;
+  const label = member ? (member.Nickname || member.FullName) : "Relative";
+  titleEl.textContent = `${label} — Photos & Videos`;
+
+  const terms = [member && member.FullName, member && member.Nickname]
+    .filter(Boolean)
+    .map(s => String(s).trim().toLowerCase());
+
+  const allMedia = getAllGalleryMediaFlat();
+  const matched = terms.length
+    ? allMedia.filter(item => {
+        const hay = `${item.caption || ""} ${item.contributor || ""} ${item.eventTitle || ""}`.toLowerCase();
+        return terms.some(t => t.length >= 2 && hay.includes(t));
+      })
+    : allMedia;
+
+  const list = matched.length ? matched : allMedia.slice(0, 6);
+  if (!list.length) {
+    bodyEl.innerHTML = `<div class="gallery-empty">No gallery memories yet. Switch to Gallery to share photos and videos.</div>`;
+  } else {
+    bodyEl.innerHTML = `
+      <div class="member-panel-note">${matched.length ? `Showing ${matched.length} tagged/matching memory item(s).` : "No direct tag matches yet — showing recent family memories."}</div>
+      <div class="member-panel-grid">
+        ${list.map(item => item.mediaType === "video"
+          ? `<video src="${escapeHtml(item.url)}" controls playsinline preload="metadata" class="panel-thumb"></video>`
+          : `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.caption || label)}" class="panel-thumb" onclick="openPhotoLightbox('${escapeHtml(item.url)}', '${escapeHtml(item.caption || "")}')" />`
+        ).join("")}
+      </div>
+    `;
+  }
+  panel.style.display = "flex";
+}
+
+function closeMemberGalleryPanel() {
+  const panel = document.getElementById("member-gallery-panel");
+  if (panel) panel.style.display = "none";
+}
