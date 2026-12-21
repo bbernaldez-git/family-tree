@@ -289,16 +289,20 @@
 
       <!-- 3. Sticky Inline Quick-Upload Strip + Masonry Photo Wall -->
       <section class="masonry-section" aria-label="Family Photo Wall">
-        <form id="gallery-upload-form" class="sticky-upload-bar" onsubmit="submitGalleryMedia(event)">
+        <div class="gallery-wall-toolbar">
+          <button type="button" class="btn-primary" id="toggle-upload-bar-btn" onclick="toggleGalleryUploadBar()">📷 Drop Photos / Videos</button>
+          <span id="gallery-upload-status" class="muted-status"></span>
+        </div>
+        <form id="gallery-upload-form" class="sticky-upload-bar" style="display:none;" onsubmit="submitGalleryMedia(event)">
           <label class="drop-zone-pill" for="GalleryFile">
-            <span>📷 Drop Photos/Videos</span>
+            <span>Choose Photos/Videos</span>
             <input type="file" id="GalleryFile" accept="image/*,video/*" multiple required />
           </label>
           <input type="text" id="GalleryContributor" class="inline-contrib-input" placeholder="Your name..." />
           <input type="text" id="GalleryCaption" class="inline-caption-input" placeholder="Caption..." />
           <select id="GalleryEventSelect" class="inline-event-select" aria-label="Select Event"></select>
           <button type="submit" id="gallery-upload-btn" class="btn-primary">Post</button>
-          <span id="gallery-upload-status" class="muted-status"></span>
+          <button type="button" class="btn-secondary" onclick="toggleGalleryUploadBar(false)">Cancel</button>
         </form>
 
         <div id="gallery-media-grid" class="masonry-grid"></div>
