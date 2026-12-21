@@ -2503,3 +2503,38 @@ html {
     border-radius: 20px 20px 0 0;
   }
 }
+
+
+/* Mobile Hero Banner & Header Deduplication Fixes */
+@media (max-width: 720px) {
+  .header-actions .btn-secondary[onclick*="openGalleryModal"] {
+    display: none !important;
+  }
+  .featured-hero {
+    height: 290px;
+    border-radius: 16px;
+  }
+  .featured-hero-scrim {
+    background: linear-gradient(180deg, rgba(10, 18, 14, 0) 38%, rgba(10, 18, 14, 0.84) 100%);
+  }
+  .featured-hero-overlay {
+    padding: 12px 14px;
+    gap: 4px;
+  }
+  .era-badge {
+    font-size: 0.66rem;
+    padding: 2px 8px;
+  }
+  .featured-hero-caption {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+  .featured-hero-author {
+    font-size: 0.72rem;
+  }
+  .featured-hero-meta .btn-secondary,
+  .featured-hero-footer .btn-primary {
+    padding: 5px 9px;
+    font-size: 0.72rem;
+  }
+}
