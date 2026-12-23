@@ -100,6 +100,20 @@
             <input type="text" id="rel-search" placeholder="Type to filter name..." oninput="filterRelativeDropdown(this.value)" style="margin-bottom:6px;" />
             <select id="RelatedToID" required></select>
           </div>
+        
+          <div id="netflix-picker-wrap" class="nf-picker-wrap" aria-label="Family profile picker">
+            <div class="nf-picker-top">
+              <div id="nf-breadcrumb" class="nf-breadcrumb" role="navigation" aria-label="Branch path"></div>
+              <button type="button" id="nf-spouse-toggle-btn" class="nf-toggle-link" onclick="toggleNfShowSpouses()">Show spouses individually</button>
+            </div>
+            <div class="nf-search-row">
+              <input type="text" id="nf-picker-search" class="nf-search-input" placeholder="Search member by name or nickname..." oninput="renderNetflixPicker()" />
+            </div>
+            <div id="nf-founders-row" class="nf-founders-row"></div>
+            <div id="nf-picker-grid" class="nf-picker-grid"></div>
+            <div id="nf-confirm-banner" class="nf-confirm-banner" style="display:none;"></div>
+          </div>
+
         </div>
 
         <!-- Step 2: Identity -->
