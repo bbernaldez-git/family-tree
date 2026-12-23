@@ -2130,9 +2130,9 @@ function openJoinForm() {
   document.getElementById("form-overlay").style.display = "flex";
 }
 
-const _origOpenJoinForm_v2 = openJoinForm;
+const _origOpenJoinForm_v3 = openJoinForm;
 openJoinForm = function() {
-  _origOpenJoinForm_v2();
+  _origOpenJoinForm_v3();
   nfPickerState = { drillBranchId: null, showSpousesIndividually: false, selectedId: null };
   renderNetflixPicker();
 };
@@ -2236,9 +2236,9 @@ function setRole(role) {
     : "Who is your Parent in this family? *";
 }
 
-const _origSetRole_v2 = setRole;
+const _origSetRole_v3 = setRole;
 setRole = function(role) {
-  _origSetRole_v2(role);
+  _origSetRole_v3(role);
   renderNetflixPicker();
 };
 
@@ -4338,7 +4338,7 @@ function toggleGalleryUploadBar(forceState) {
 }
 
 
-// Netflix-style Profile Picker (v2)
+// Netflix-style Profile Picker (v3 - preserves exact tree birth order)
 let nfPickerState = {
   drillBranchId: null,
   showSpousesIndividually: false,
@@ -4431,7 +4431,7 @@ function renderNetflixPicker() {
   if (!wrap || !foundersRow || !grid || !crumb || !Array.isArray(allMembers)) return;
 
   const query = (document.getElementById("nf-picker-search")?.value || "").trim().toLowerCase();
-  const roots = allMembers.filter(m => m.Role !== "Spouse" && !m.RelatedToID);
+  const roots = allMembers.filter(m => m.Role === "Root" || (m.Role !== "Spouse" && !m.RelatedToID));
   const rootMember = roots[0] || allMembers[0];
   const rootSpouses = rootMember ? getSpousesOf(rootMember.MemberID) : [];
 
