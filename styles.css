@@ -2681,12 +2681,16 @@ html {
 }
 
 
-/* Netflix-style Profile Picker (PRIMOBER) */
+/* Netflix-style Profile Picker (PRIMOBER v3) */
+#lineage-group,
+#relation-group {
+  display: none !important;
+}
 .nf-picker-wrap {
-  margin: 14px 0 18px;
+  margin: 12px 0 18px;
   padding: 16px;
   border-radius: 14px;
-  background: rgba(12, 34, 24, 0.92);
+  background: rgba(12, 34, 24, 0.94);
   border: 1px solid rgba(212, 175, 55, 0.35);
 }
 .nf-picker-top {
@@ -2769,7 +2773,7 @@ html {
 }
 .nf-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 12px;
 }
 .nf-tile {
@@ -2809,14 +2813,15 @@ html {
   border: 1px solid rgba(212, 175, 55, 0.35);
 }
 .nf-avatar-pair {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   margin-top: 8px;
+  gap: 4px;
 }
 .nf-avatar {
-  width: 54px;
-  height: 54px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid rgba(255, 255, 255, 0.25);
@@ -2826,11 +2831,8 @@ html {
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 0.95rem;
-}
-.nf-avatar-pair .nf-avatar + .nf-avatar {
-  margin-left: -14px;
-  border-color: #d4af37;
+  font-size: 0.92rem;
+  flex-shrink: 0;
 }
 .nf-tile-name {
   font-size: 0.82rem;
