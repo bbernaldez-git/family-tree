@@ -88,14 +88,14 @@
             <button type="button" id="btn-role-spouse" class="role-btn" onclick="setRole('Spouse')">Spouse / Partner</button>
           </div>
 
-          <div class="form-group" id="lineage-group">
+          <div class="form-group" id="lineage-group" style="display:none;">
             <label for="LineageBranch">Which branch of the family are you under?</label>
             <select id="LineageBranch" onchange="onLineageBranchChange()">
               <option value="">-- Select whose descendant you are --</option>
             </select>
           </div>
 
-          <div class="form-group" id="relation-group">
+          <div class="form-group" id="relation-group" style="display:none;">
             <label id="relation-label" for="RelatedToID">Who is your Parent in this family? *</label>
             <input type="text" id="rel-search" placeholder="Type to filter name..." oninput="filterRelativeDropdown(this.value)" style="margin-bottom:6px;" />
             <select id="RelatedToID" required></select>
