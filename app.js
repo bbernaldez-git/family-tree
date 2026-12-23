@@ -2124,13 +2124,18 @@ function openJoinForm() {
     pinInput.placeholder = "Optional PIN";
   }
 
-  nfPickerState = { drillBranchId: null, showSpousesIndividually: false, selectedId: null };
   setRole("Descendant");
   filterRelativeDropdown("");
-  renderNetflixPicker();
   showFormStep(1);
   document.getElementById("form-overlay").style.display = "flex";
 }
+
+const _origOpenJoinForm_v2 = openJoinForm;
+openJoinForm = function() {
+  _origOpenJoinForm_v2();
+  nfPickerState = { drillBranchId: null, showSpousesIndividually: false, selectedId: null };
+  renderNetflixPicker();
+};
 
 function openEditForm(memberId) {
   const m = allMembers.find(x => x.MemberID === memberId);
@@ -2229,8 +2234,13 @@ function setRole(role) {
   document.getElementById("relation-label").textContent = isSpouse
     ? "Who is your Spouse / Partner in this family? *"
     : "Who is your Parent in this family? *";
-  renderNetflixPicker();
 }
+
+const _origSetRole_v2 = setRole;
+setRole = function(role) {
+  _origSetRole_v2(role);
+  renderNetflixPicker();
+};
 
 function filterRelativeDropdown(query, excludeId = "") {
   const select = document.getElementById("RelatedToID");
@@ -4328,7 +4338,7 @@ function toggleGalleryUploadBar(forceState) {
 }
 
 
-// Netflix-style Profile Picker state (paired bloodline branches + drill-down for Gen 3+ spouses)
+// Netflix-style Profile Picker (v2)
 let nfPickerState = {
   drillBranchId: null,
   showSpousesIndividually: false,
@@ -4389,12 +4399,12 @@ function renderAvatarHtml(member) {
 }
 
 function getSpousesOf(memberId) {
-  return allMembers.filter(m => m.Role === "Spouse" && m.RelatedToID === memberId);
+  return (allMembers || []).filter(m => m.Role === "Spouse" && m.RelatedToID === memberId);
 }
 
 function getChildrenOf(memberId) {
   const spouseIds = new Set(getSpousesOf(memberId).map(s => s.MemberID));
-  return allMembers.filter(
+  return (allMembers || []).filter(
     m => m.Role === "Descendant" && (m.RelatedToID === memberId || spouseIds.has(m.RelatedToID))
   );
 }
@@ -4402,7 +4412,7 @@ function getChildrenOf(memberId) {
 function updateNetflixConfirmBanner() {
   const banner = document.getElementById("nf-confirm-banner");
   if (!banner) return;
-  const target = allMembers.find(m => m.MemberID === nfPickerState.selectedId);
+  const target = (allMembers || []).find(m => m.MemberID === nfPickerState.selectedId);
   if (!target) {
     banner.style.display = "none";
     banner.textContent = "";
@@ -4421,14 +4431,10 @@ function renderNetflixPicker() {
   if (!wrap || !foundersRow || !grid || !crumb || !Array.isArray(allMembers)) return;
 
   const query = (document.getElementById("nf-picker-search")?.value || "").trim().toLowerCase();
-  const isSpouseMode = selectedRole === "Spouse";
-
-  // Identify founders / root (no RelatedToID or lowest generation)
   const roots = allMembers.filter(m => m.Role !== "Spouse" && !m.RelatedToID);
   const rootMember = roots[0] || allMembers[0];
   const rootSpouses = rootMember ? getSpousesOf(rootMember.MemberID) : [];
 
-  // Breadcrumb
   const crumbs = [`<button type="button" class="nf-crumb-btn" onclick="drillNetflixBranch(null)">Founders</button>`];
   if (nfPickerState.drillBranchId) {
     const drilled = allMembers.find(m => m.MemberID === nfPickerState.drillBranchId);
@@ -4438,7 +4444,6 @@ function renderNetflixPicker() {
   }
   crumb.innerHTML = crumbs.join(" ");
 
-  // Founders row (only at top level when not searching)
   if (!nfPickerState.drillBranchId && !query && rootMember) {
     const rootSelected = nfPickerState.selectedId === rootMember.MemberID ? "selected" : "";
     const spouseLabel = rootSpouses.length ? ` & ${rootSpouses.map(s => s.FullName).join(", ")}` : "";
@@ -4458,7 +4463,6 @@ function renderNetflixPicker() {
     foundersRow.innerHTML = "";
   }
 
-  // Candidates list
   let candidates = [];
   if (query) {
     candidates = allMembers.filter(m => {
@@ -4502,12 +4506,11 @@ function renderNetflixPicker() {
     `;
   });
 
-  // Optional "Back to parent branch" tile when drilled down
   if (nfPickerState.drillBranchId && !query) {
     const drilled = allMembers.find(m => m.MemberID === nfPickerState.drillBranchId);
     const parentId = drilled ? drilled.RelatedToID || null : null;
     tilesHtml.unshift(`
-      <button type="button" class="nf-tile nf-tile-add" onclick="drillNetflixBranch(${parentId ? `'${parentId}'` : "null"})">
+      <button type="button" class="nf-tile nf-tile-back" onclick="drillNetflixBranch(${parentId ? `'${parentId}'` : "null"})">
         <span style="font-size:1.3rem;">←</span>
         <span class="nf-tile-name">Back</span>
         <span class="nf-tile-nick">${parentId ? "Up one level" : "Founders"}</span>
