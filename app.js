@@ -2130,9 +2130,9 @@ function openJoinForm() {
   document.getElementById("form-overlay").style.display = "flex";
 }
 
-const _origOpenJoinForm_v3 = openJoinForm;
+const _origOpenJoinForm_v5 = openJoinForm;
 openJoinForm = function() {
-  _origOpenJoinForm_v3();
+  _origOpenJoinForm_v5();
   nfPickerState = { drillBranchId: null, showSpousesIndividually: false, selectedId: null };
   renderNetflixPicker();
 };
@@ -2236,9 +2236,9 @@ function setRole(role) {
     : "Who is your Parent in this family? *";
 }
 
-const _origSetRole_v3 = setRole;
+const _origSetRole_v5 = setRole;
 setRole = function(role) {
-  _origSetRole_v3(role);
+  _origSetRole_v5(role);
   renderNetflixPicker();
 };
 
@@ -4338,12 +4338,45 @@ function toggleGalleryUploadBar(forceState) {
 }
 
 
-// Netflix-style Profile Picker (v3 - preserves exact tree birth order)
+// Netflix-style Profile Picker (v5 - canonical Gen 2 order + drill-down)
 let nfPickerState = {
   drillBranchId: null,
   showSpousesIndividually: false,
   selectedId: null
 };
+
+const CANONICAL_GEN2_ORDER = [
+  "crispin",
+  "david",
+  "wenifreda",
+  "oscar",
+  "edwin",
+  "josephine",
+  "maria esta",
+  "vilma"
+];
+
+function getBirthOrderRank(member, isRootChildren) {
+  const name = (member.FullName || "").toLowerCase();
+  if (isRootChildren) {
+    const idx = CANONICAL_GEN2_ORDER.findIndex(k => name.includes(k));
+    if (idx !== -1) return idx;
+  }
+  const by = parseInt(member.BirthYear || member.birthYear || "", 10);
+  if (!Number.isNaN(by)) return 1000 + by;
+  const ord = parseInt(member.BirthOrder || member.Order || member.order || "", 10);
+  if (!Number.isNaN(ord)) return 500 + ord;
+  return 9999;
+}
+
+function sortDescendantsByBirthOrder(list, isRootChildren = false) {
+  return [...list].sort((a, b) => {
+    const ra = getBirthOrderRank(a, isRootChildren);
+    const rb = getBirthOrderRank(b, isRootChildren);
+    if (ra !== rb) return ra - rb;
+    return (a.FullName || "").localeCompare(b.FullName || "");
+  });
+}
 
 function toggleNfShowSpouses() {
   nfPickerState.showSpousesIndividually = !nfPickerState.showSpousesIndividually;
@@ -4464,15 +4497,17 @@ function renderNetflixPicker() {
   }
 
   let candidates = [];
+  let isRootChildren = false;
   if (query) {
     candidates = allMembers.filter(m => {
       if (!nfPickerState.showSpousesIndividually && m.Role === "Spouse") return false;
       return (m.FullName || "").toLowerCase().includes(query) || (m.Nickname || "").toLowerCase().includes(query);
     });
   } else if (nfPickerState.drillBranchId) {
-    candidates = getChildrenOf(nfPickerState.drillBranchId);
+    candidates = sortDescendantsByBirthOrder(getChildrenOf(nfPickerState.drillBranchId), false);
   } else if (rootMember) {
-    candidates = getChildrenOf(rootMember.MemberID);
+    isRootChildren = true;
+    candidates = sortDescendantsByBirthOrder(getChildrenOf(rootMember.MemberID), true);
   }
 
   const orderLabels = ["Panganay", "#2", "#3", "#4", "#5", "#6", "#7", "Bunso"];
@@ -4480,7 +4515,7 @@ function renderNetflixPicker() {
     const spouses = getSpousesOf(member.MemberID);
     const children = getChildrenOf(member.MemberID);
     const isSelected = nfPickerState.selectedId === member.MemberID ? "selected" : "";
-    const badge = !nfPickerState.drillBranchId && !query && orderLabels[idx]
+    const badge = isRootChildren && !query && orderLabels[idx]
       ? `<span class="nf-tile-badge">${orderLabels[idx]}</span>`
       : "";
     const pairLabel = !nfPickerState.showSpousesIndividually && spouses[0]
