@@ -1621,20 +1621,18 @@ function openProfile(memberId) {
       </div>
 
       <div class="action-row profile-hero-actions">
-        ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill icon-only-pill" title="Call" aria-label="Call">📞</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill icon-only-pill" title="SMS" aria-label="SMS">💬</a>` : ''}
-        ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill icon-only-pill" title="Email" aria-label="Email">✉️</a>` : ''}
-        ${canEdit ? `<button type="button" class="action-pill icon-only-pill" title="Edit Profile" aria-label="Edit Profile" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️</button>` : ''}
-        ${(!deceased && canAddChildForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Descendant')">👶+</button>` : ''}
-        ${(!deceased && canAddSpouseForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Spouse')">💍+</button>` : ''}
+        ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
+        ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
+        ${canEdit ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
         ${
           hasAdminAccess
-            ? `<button type="button" class="action-pill icon-only-pill" style="background:#fee2e2; color:#991b1b;" title="Delete Entry" aria-label="Delete Entry" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️</button>`
+            ? `<button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️ Delete Entry</button>`
             : isMe
               ? `
-                <button type="button" class="action-pill icon-only-pill" style="background:var(--accent-bg); color:var(--ink);" title="Logout" aria-label="Logout" onclick="logoutViewer()">🚪</button>
-                <button type="button" class="action-pill icon-only-pill" style="background:#fee2e2; color:#991b1b;" title="Remove me" aria-label="Remove me" onclick="removeMe()">🗑️</button>
+                <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
+                <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
               `
-              : (!deceased ? `<button type="button" class="action-pill icon-only-pill" style="background:var(--primary-light); color:var(--primary);" title="This is me" aria-label="This is me" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤</button>` : '')
+              : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
         }
       </div>
     </div>
@@ -4327,108 +4325,114 @@ function toggleGalleryUploadBar(forceState) {
 }
 
 
-// === v16 Helpers: 18+ Child/Spouse Gates, Quick Add & Step 2 Quick Join ===
-function getMemberAgeYears(member) {
-  if (!member) return null;
-  const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
-  const s = String(raw).trim();
-  if (!s) return null;
-  let birthYear = null, birthMonth = 0, birthDay = 1;
-  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) {
-    birthYear = Number(iso[1]); birthMonth = Number(iso[2]) - 1; birthDay = Number(iso[3]);
-  } else if (/^\d{4}$/.test(s)) {
-    birthYear = Number(s);
-  } else {
-    const d = new Date(s);
-    if (!Number.isNaN(d.getTime())) {
-      birthYear = d.getFullYear(); birthMonth = d.getMonth(); birthDay = d.getDate();
+// === PRIMOBER Synced Progress Loader & Resilience Controller (v17) ===
+(function initPrimoberLoaderController() {
+  let watchdogTimer = null;
+
+  function setProgress(pct, stageText, stepIndex) {
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    const bar = document.getElementById("primober-progress-bar");
+    const pctEl = document.getElementById("primober-loader-pct");
+    const stageEl = document.getElementById("primober-loader-stage");
+    const stepLabelEl = document.getElementById("primober-loader-step-label");
+    if (bar) bar.style.width = clamped + "%";
+    if (pctEl) pctEl.textContent = Math.round(clamped) + "%";
+    if (stageEl && stageText) stageEl.textContent = stageText;
+
+    const steps = [
+      { id: "loader-step-members", name: "Members" },
+      { id: "loader-step-notes", name: "Wall Notes" },
+      { id: "loader-step-gallery", name: "Archive" }
+    ];
+    const activeIdx = typeof stepIndex === "number" ? stepIndex : (clamped < 45 ? 0 : clamped < 80 ? 1 : 2);
+    steps.forEach((s, idx) => {
+      const el = document.getElementById(s.id);
+      if (!el) return;
+      el.classList.toggle("done", idx < activeIdx || clamped >= 100);
+      el.classList.toggle("active", idx === activeIdx && clamped < 100);
+    });
+    if (stepLabelEl) {
+      const current = steps[Math.min(activeIdx, steps.length - 1)];
+      stepLabelEl.textContent = clamped >= 100
+        ? "Ready · PRIMOBER"
+        : `Step ${Math.min(activeIdx + 1, 3)} of 3 · ${current.name}`;
     }
   }
-  if (!birthYear) return null;
-  const now = new Date();
-  let age = now.getFullYear() - birthYear;
-  const mDiff = now.getMonth() - birthMonth;
-  if (mDiff < 0 || (mDiff === 0 && now.getDate() < birthDay)) age--;
-  return age;
-}
 
-function memberHasSpouse(memberId) {
-  if (!memberId || !Array.isArray(allMembers)) return false;
-  const targetId = String(memberId).trim();
-  const me = allMembers.find(m => String(m.MemberID || "").trim() === targetId);
-  const pointsOut = allMembers.some(
-    m => String(m.Role || "").trim().toLowerCase() === "spouse" &&
-         String(m.RelatedToID || "").trim() === targetId
-  );
-  const iAmSpouse = Boolean(
-    me && String(me.Role || "").trim().toLowerCase() === "spouse" &&
-    String(me.RelatedToID || "").trim()
-  );
-  return pointsOut || iAmSpouse;
-}
+  function showLoader(stageText = "Loading family tree…", pct = 18, stepIndex = 0) {
+    const loader = document.getElementById("primober-loader");
+    const retry = document.getElementById("primober-loader-retry");
+    if (retry) retry.hidden = true;
+    if (loader) loader.classList.remove("is-hidden");
+    setProgress(pct, stageText, stepIndex);
 
-function canAddChildForMember(member) {
-  if (!member) return false;
-  const age = getMemberAgeYears(member);
-  if (age === null) return true;
-  return age >= 18;
-}
-
-function canAddSpouseForMember(member) {
-  if (!member) return false;
-  const age = getMemberAgeYears(member);
-  const isAdult = age === null ? true : age >= 18;
-  return isAdult && !memberHasSpouse(member.MemberID);
-}
-
-function openQuickAddRelation(memberId, role) {
-  const profileOverlay = document.getElementById("profile-overlay");
-  if (profileOverlay) profileOverlay.style.display = "none";
-  if (typeof openJoinForm === "function") openJoinForm();
-  if (typeof setRole === "function") setRole(role);
-  const relSelect = document.getElementById("RelatedToID");
-  if (relSelect && memberId) {
-    if (!Array.from(relSelect.options).some(o => o.value === memberId)) {
-      const m = (allMembers || []).find(x => String(x.MemberID) === String(memberId));
-      if (m) {
-        const opt = document.createElement("option");
-        opt.value = m.MemberID;
-        opt.textContent = m.FullName;
-        relSelect.appendChild(opt);
+    clearTimeout(watchdogTimer);
+    watchdogTimer = setTimeout(() => {
+      const stillVisible = loader && !loader.classList.contains("is-hidden");
+      if (stillVisible) {
+        setProgress(65, "Taking longer than usual — you can retry or wait.", 1);
+        if (retry) retry.hidden = false;
       }
-    }
-    relSelect.value = memberId;
+    }, 12000);
   }
-  if (typeof showFormStep === "function") showFormStep(2);
-}
 
-function quickJoinAfterStep2() {
-  if (typeof validateFormStep === "function" && !validateFormStep(2)) return;
-  const submitBtn = document.getElementById("submit-btn");
-  if (submitBtn) submitBtn.click();
-}
+  function hideLoader() {
+    clearTimeout(watchdogTimer);
+    setProgress(100, "Family tree ready", 2);
+    const loader = document.getElementById("primober-loader");
+    if (!loader) return;
+    setTimeout(() => loader.classList.add("is-hidden"), 220);
+  }
 
-(function hookStep2QuickJoinV16() {
-  if (typeof showFormStep !== "function") return;
-  const _orig = showFormStep;
-  showFormStep = function(step) {
-    _orig(step);
-    const nextBtn = document.getElementById("wizard-next-btn");
-    const footer = nextBtn ? nextBtn.parentElement : null;
-    if (!footer) return;
-    let quickBtn = document.getElementById("quick-join-step2-btn");
-    if (!quickBtn) {
-      quickBtn = document.createElement("button");
-      quickBtn.type = "button";
-      quickBtn.id = "quick-join-step2-btn";
-      quickBtn.className = "quick-join-btn";
-      quickBtn.title = "Quick join";
-      quickBtn.setAttribute("aria-label", "Quick join");
-      quickBtn.textContent = "⚡✓";
-      quickBtn.onclick = quickJoinAfterStep2;
-      nextBtn.insertAdjacentElement("afterend", quickBtn);
+  window.primoberLoader = { setProgress, showLoader, hideLoader };
+
+  window.retryPrimoberTreeLoad = function() {
+    showLoader("Retrying family archive…", 20, 0);
+    if (typeof fetchMembers === "function") {
+      Promise.resolve(fetchMembers()).finally(() => hideLoader());
+    } else {
+      window.location.reload();
     }
-    quickBtn.style.display = Number(step) === 2 ? "inline-flex" : "none";
   };
+
+  // Hook fetchMembers if present to advance progress across Members -> Wall Notes -> Archive
+  if (typeof fetchMembers === "function" && !fetchMembers.__primoberWrapped) {
+    const _origFetch = fetchMembers;
+    fetchMembers = async function(...args) {
+      showLoader("Fetching members from archive…", 28, 0);
+      setTimeout(() => setProgress(62, "Syncing wall notes…", 1), 350);
+      setTimeout(() => setProgress(86, "Preparing tree & archive…", 2), 750);
+      try {
+        const res = await _origFetch.apply(this, args);
+        hideLoader();
+        return res;
+      } catch (err) {
+        setProgress(45, "Could not load tree data. Tap Retry.", 0);
+        const retry = document.getElementById("primober-loader-retry");
+        if (retry) retry.hidden = false;
+        throw err;
+      }
+    };
+    fetchMembers.__primoberWrapped = true;
+  }
+
+  // Also hook renderTree as a safety net so the loader always dismisses once painted
+  if (typeof renderTree === "function" && !renderTree.__primoberWrapped) {
+    const _origRender = renderTree;
+    renderTree = function(...args) {
+      const out = _origRender.apply(this, args);
+      hideLoader();
+      return out;
+    };
+    renderTree.__primoberWrapped = true;
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    showLoader("Connecting to family archive…", 15, 0);
+    setTimeout(() => {
+      if (typeof allMembers !== "undefined" && Array.isArray(allMembers) && allMembers.length > 0) {
+        hideLoader();
+      }
+    }, 2500);
+  });
 })();
