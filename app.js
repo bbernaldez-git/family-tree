@@ -1666,6 +1666,20 @@ function openProfile(memberId) {
   html += renderWallNotesSection(m, unreadNoteIds);
   html += `</div>`;
 
+  const safeId = String(m.MemberID || "").replace(/'/g, "\\'");
+  const canSpouse = (typeof canAddSpouseForMember === "function") ? canAddSpouseForMember(m) : true;
+  const actionBarHtml = `
+    <div id="profile-quick-actions" class="scrapbook-quick-actions" style="margin:10px 0 12px;">
+      <button type="button" class="scrapbook-icon-btn" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${safeId}', 'Descendant')">👶+</button>
+      ${canSpouse ? `<button type="button" class="scrapbook-icon-btn" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${safeId}', 'Spouse')">💍+</button>` : ""}
+    </div>
+  `;
+  if (!html.includes('id="profile-quick-actions"')) {
+    html = html.replace('<div class="profile-header">', '<div class="profile-header">' + actionBarHtml);
+    if (!html.includes('id="profile-quick-actions"')) {
+      html = actionBarHtml + html;
+    }
+  }
   document.getElementById("profile-drawer-content").innerHTML = html;
   document.getElementById("profile-overlay").style.display = "flex";
 
@@ -4325,7 +4339,7 @@ function toggleGalleryUploadBar(forceState) {
 }
 
 
-// === Bidirectional Spouse & Age Guard Fix (v9) ===
+// === v10 Quick-Action & Bidirectional Spouse Guard ===
 function getMemberAgeYears(member) {
   if (!member) return null;
   const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
@@ -4371,4 +4385,31 @@ function canAddSpouseForMember(member) {
   const age = getMemberAgeYears(member);
   const isAdult = age === null ? true : age >= 18;
   return isAdult && !memberHasSpouse(member.MemberID);
+}
+
+function openQuickAddRelation(memberId, role) {
+  const profileOverlay = document.getElementById("profile-overlay");
+  if (profileOverlay) profileOverlay.style.display = "none";
+  if (typeof openJoinForm === "function") openJoinForm();
+  if (typeof setRole === "function") setRole(role);
+  const relSelect = document.getElementById("RelatedToID");
+  if (relSelect && memberId) {
+    if (!Array.from(relSelect.options).some(o => o.value === memberId)) {
+      const m = (allMembers || []).find(x => String(x.MemberID) === String(memberId));
+      if (m) {
+        const opt = document.createElement("option");
+        opt.value = m.MemberID;
+        opt.textContent = m.FullName;
+        relSelect.appendChild(opt);
+      }
+    }
+    relSelect.value = memberId;
+  }
+  if (typeof showFormStep === "function") showFormStep(2);
+}
+
+function quickJoinAfterStep2() {
+  if (typeof validateFormStep === "function" && !validateFormStep(2)) return;
+  const submitBtn = document.getElementById("submit-btn");
+  if (submitBtn) submitBtn.click();
 }
