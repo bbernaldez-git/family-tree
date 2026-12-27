@@ -2,7 +2,7 @@
 // 1. CONFIGURATION
 // ==========================================
 const CONFIG = {
-  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycby35LWgMpY_z0cXQqeo-_yVsaE-ufhZ78XmEGI1i6248ej0QjdLx_1lb9kjb5NKIQB6_g/exec",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbzU44NEIQ9v_OGdv7noIDUMFDqkbNUfRwpywsas3vRcnISNeXvzq3J7NQPVsktVB9OnVg/exec",
   CLOUDINARY_CLOUD_NAME: "di1fg6nu",
   CLOUDINARY_UPLOAD_PRESET: "family_tree_unsigned",
   FAMILY_NAME: "PRIMOBER",
