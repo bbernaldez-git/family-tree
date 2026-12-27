@@ -12,6 +12,32 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
+
+  <!-- PRIMOBER Botanical Progress Loader (v17) -->
+  <div id="primober-loader" class="primober-loader" role="status" aria-live="polite" aria-label="Loading PRIMOBER family tree">
+    <div class="primober-loader-card">
+      <div class="primober-loader-crest" aria-hidden="true">
+        <span class="crest-ring"></span>
+        <span class="crest-leaf">🌱</span>
+      </div>
+      <div class="primober-loader-title">PRIMOBER</div>
+      <div id="primober-loader-stage" class="primober-loader-stage">Connecting to family archive…</div>
+      <div class="primober-progress-track" aria-hidden="true">
+        <div id="primober-progress-bar" class="primober-progress-bar" style="width: 12%;"></div>
+      </div>
+      <div class="primober-loader-meta">
+        <span id="primober-loader-step-label">Step 1 of 3 · Members</span>
+        <span id="primober-loader-pct">12%</span>
+      </div>
+      <div class="primober-loader-steps" aria-hidden="true">
+        <span id="loader-step-members" class="loader-step active">Members</span>
+        <span id="loader-step-notes" class="loader-step">Wall Notes</span>
+        <span id="loader-step-gallery" class="loader-step">Archive</span>
+      </div>
+      <button id="primober-loader-retry" type="button" class="primober-loader-retry" hidden onclick="retryPrimoberTreeLoad()">Retry loading</button>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="brand">
       <span class="tree-icon">🌳</span>
