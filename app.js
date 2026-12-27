@@ -1668,16 +1668,26 @@ function openProfile(memberId) {
 
   const safeId = String(m.MemberID || "").replace(/'/g, "\\'");
   const canSpouse = (typeof canAddSpouseForMember === "function") ? canAddSpouseForMember(m) : true;
-  const actionBarHtml = `
-    <div id="profile-quick-actions" class="scrapbook-quick-actions" style="margin:10px 0 12px;">
+  const isMe = (typeof viewerId !== "undefined" && String(viewerId || "") === String(m.MemberID || ""));
+  const hasLogout = (typeof logoutViewer === "function");
+  const hasRemoveMe = (typeof removeMeFromTree === "function") || (typeof handleRemoveMe === "function");
+  const removeFnName = (typeof removeMeFromTree === "function") ? "removeMeFromTree" : "handleRemoveMe";
+
+  const actionRowHtml = `
+    <div id="profile-actions-row" class="profile-actions-row" role="group" aria-label="Profile actions">
+      <button type="button" class="scrapbook-icon-btn" title="Edit profile" aria-label="Edit profile" onclick="openEditForm('${safeId}')">✏️</button>
       <button type="button" class="scrapbook-icon-btn" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${safeId}', 'Descendant')">👶+</button>
       ${canSpouse ? `<button type="button" class="scrapbook-icon-btn" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${safeId}', 'Spouse')">💍+</button>` : ""}
+      ${(isMe && hasLogout) ? `<button type="button" class="scrapbook-icon-btn" title="Logout" aria-label="Logout" onclick="logoutViewer()">🚪</button>` : ""}
+      ${(isMe && hasRemoveMe) ? `<button type="button" class="scrapbook-icon-btn danger" title="Remove me" aria-label="Remove me" onclick="${removeFnName}()">🗑️</button>` : ""}
     </div>
   `;
-  if (!html.includes('id="profile-quick-actions"')) {
-    html = html.replace('<div class="profile-header">', '<div class="profile-header">' + actionBarHtml);
-    if (!html.includes('id="profile-quick-actions"')) {
-      html = actionBarHtml + html;
+
+  if (!html.includes('id="profile-actions-row"')) {
+    if (html.includes('<div class="profile-header">')) {
+      html = html.replace('<div class="profile-header">', '<div class="profile-header">' + actionRowHtml);
+    } else {
+      html = actionRowHtml + html;
     }
   }
   document.getElementById("profile-drawer-content").innerHTML = html;
@@ -4339,7 +4349,7 @@ function toggleGalleryUploadBar(forceState) {
 }
 
 
-// === v10 Quick-Action & Bidirectional Spouse Guard ===
+// === v11 Quick-Action & Bidirectional Spouse Guard ===
 function getMemberAgeYears(member) {
   if (!member) return null;
   const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
