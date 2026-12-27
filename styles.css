@@ -2679,3 +2679,45 @@ html {
     right: 24px;
   }
 }
+
+
+/* Quick Join after Step 2 + Scrapbook quick-action icons */
+.quick-join-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  background: rgba(212, 175, 55, 0.16);
+  color: #fff3c4;
+  font-weight: 600;
+  cursor: pointer;
+}
+.quick-join-btn:hover {
+  background: rgba(212, 175, 55, 0.28);
+}
+.scrapbook-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.scrapbook-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: rgba(16, 42, 29, 0.9);
+  color: #fff3c4;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.scrapbook-icon-btn:hover {
+  border-color: #f0c94b;
+  transform: translateY(-1px);
+}
