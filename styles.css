@@ -2860,3 +2860,15 @@ body[data-theme="dark"] .primober-loader,
   0%, 100% { transform: scale(0.95); }
   50% { transform: scale(1.08); }
 }
+
+.profile-hero-actions .icon-only-pill {
+  min-width: 40px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 1rem;
+}
