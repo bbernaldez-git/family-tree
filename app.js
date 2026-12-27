@@ -1664,6 +1664,16 @@ function openProfile(memberId) {
 
   const unreadNoteIds = new Set(getUnreadNotesForMember(m.MemberID).map(n => n.NoteID));
   html += renderWallNotesSection(m, unreadNoteIds);
+  
+  const quickActionBar = (() => {
+    const safeId = String(m.MemberID).replace(/'/g, "\\'");
+    const addChildBtn = `<button type="button" class="scrapbook-icon-btn" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${safeId}', 'Descendant')">👶+</button>`;
+    const addSpouseBtn = (typeof canAddSpouseForMember === "function" && canAddSpouseForMember(m))
+      ? `<button type="button" class="scrapbook-icon-btn" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${safeId}', 'Spouse')">💍+</button>`
+      : "";
+    return `<div class="scrapbook-quick-actions" style="margin:10px 0 6px;">${addChildBtn}${addSpouseBtn}</div>`;
+  })();
+  html = html.replace('</div>', quickActionBar + '</div>', 1);
   html += `</div>`;
 
   document.getElementById("profile-drawer-content").innerHTML = html;
@@ -4324,28 +4334,21 @@ function toggleGalleryUploadBar(forceState) {
   }
 }
 
-
 function getMemberAgeYears(member) {
   if (!member) return null;
   const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
   const s = String(raw).trim();
   if (!s) return null;
-  let birthYear = null;
-  let birthMonth = 0;
-  let birthDay = 1;
+  let birthYear = null, birthMonth = 0, birthDay = 1;
   const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (iso) {
-    birthYear = Number(iso[1]);
-    birthMonth = Number(iso[2]) - 1;
-    birthDay = Number(iso[3]);
+    birthYear = Number(iso[1]); birthMonth = Number(iso[2]) - 1; birthDay = Number(iso[3]);
   } else if (/^\d{4}$/.test(s)) {
     birthYear = Number(s);
   } else {
     const d = new Date(s);
     if (!Number.isNaN(d.getTime())) {
-      birthYear = d.getFullYear();
-      birthMonth = d.getMonth();
-      birthDay = d.getDate();
+      birthYear = d.getFullYear(); birthMonth = d.getMonth(); birthDay = d.getDate();
     }
   }
   if (!birthYear) return null;
@@ -4369,6 +4372,7 @@ function canAddSpouseForMember(member) {
 }
 
 function openQuickAddRelation(memberId, role) {
+  document.getElementById("profile-overlay").style.display = "none";
   if (typeof openJoinForm === "function") openJoinForm();
   if (typeof setRole === "function") setRole(role);
   const relSelect = document.getElementById("RelatedToID");
@@ -4393,20 +4397,11 @@ function quickJoinAfterStep2() {
   if (submitBtn) submitBtn.click();
 }
 
-function renderScrapbookQuickActionsHtml(member) {
-  if (!member) return "";
-  const childBtn = `<button type="button" class="scrapbook-icon-btn" title="Add child" aria-label="Add child" onclick="openQuickAddRelation('${member.MemberID}', 'Descendant')">👶+</button>`;
-  const spouseBtn = canAddSpouseForMember(member)
-    ? `<button type="button" class="scrapbook-icon-btn" title="Add spouse" aria-label="Add spouse" onclick="openQuickAddRelation('${member.MemberID}', 'Spouse')">💍+</button>`
-    : "";
-  return `<div class="scrapbook-quick-actions">${childBtn}${spouseBtn}</div>`;
-}
-
-(function hookWizardQuickJoin() {
+(function hookWizardQuickJoinV8() {
   if (typeof showFormStep !== "function") return;
-  const _origShowFormStep = showFormStep;
+  const _orig = showFormStep;
   showFormStep = function(step) {
-    _origShowFormStep(step);
+    _orig(step);
     const nextBtn = document.getElementById("wizard-next-btn");
     const footer = nextBtn ? nextBtn.parentElement : null;
     if (!footer) return;
