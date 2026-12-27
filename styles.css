@@ -2680,10 +2680,14 @@ html {
   }
 }
 
-.scrapbook-quick-actions {
-  display: inline-flex;
+
+/* Icon-only profile action row (v11) */
+.profile-actions-row {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin: 10px 0 14px;
 }
 .scrapbook-icon-btn {
   display: inline-flex;
@@ -2697,10 +2701,20 @@ html {
   color: #fff3c4;
   font-size: 1rem;
   cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
 }
 .scrapbook-icon-btn:hover {
   border-color: #f0c94b;
+  background: rgba(31, 74, 52, 0.95);
   transform: translateY(-1px);
+}
+.scrapbook-icon-btn.danger {
+  border-color: rgba(235, 105, 105, 0.55);
+  color: #ffd4d4;
+}
+.scrapbook-icon-btn.danger:hover {
+  border-color: #ff7b7b;
+  background: rgba(95, 24, 24, 0.9);
 }
 .quick-join-btn {
   display: inline-flex;
