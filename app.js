@@ -1621,18 +1621,20 @@ function openProfile(memberId) {
       </div>
 
       <div class="action-row profile-hero-actions">
-        ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill">📞 Call</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill">💬 SMS</a>` : ''}
-        ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill">✉️ Email</a>` : ''}
-        ${canEdit ? `<button class="action-pill" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️ Edit Profile</button>` : ''}
+        ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill icon-only-pill" title="Call" aria-label="Call">📞</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill icon-only-pill" title="SMS" aria-label="SMS">💬</a>` : ''}
+        ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill icon-only-pill" title="Email" aria-label="Email">✉️</a>` : ''}
+        ${canEdit ? `<button type="button" class="action-pill icon-only-pill" title="Edit Profile" aria-label="Edit Profile" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️</button>` : ''}
+        ${(!deceased && canAddChildForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Descendant')">👶+</button>` : ''}
+        ${(!deceased && canAddSpouseForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Spouse')">💍+</button>` : ''}
         ${
           hasAdminAccess
-            ? `<button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️ Delete Entry</button>`
+            ? `<button type="button" class="action-pill icon-only-pill" style="background:#fee2e2; color:#991b1b;" title="Delete Entry" aria-label="Delete Entry" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️</button>`
             : isMe
               ? `
-                <button class="action-pill" style="background:var(--accent-bg); color:var(--ink);" onclick="logoutViewer()">🚪 Logout</button>
-                <button class="action-pill" style="background:#fee2e2; color:#991b1b;" onclick="removeMe()">🗑️ Remove me</button>
+                <button type="button" class="action-pill icon-only-pill" style="background:var(--accent-bg); color:var(--ink);" title="Logout" aria-label="Logout" onclick="logoutViewer()">🚪</button>
+                <button type="button" class="action-pill icon-only-pill" style="background:#fee2e2; color:#991b1b;" title="Remove me" aria-label="Remove me" onclick="removeMe()">🗑️</button>
               `
-              : (!deceased ? `<button class="action-pill" style="background:var(--primary-light); color:var(--primary);" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤 This is me</button>` : '')
+              : (!deceased ? `<button type="button" class="action-pill icon-only-pill" style="background:var(--primary-light); color:var(--primary);" title="This is me" aria-label="This is me" onclick="openLoginModal(allMembers.find(x => x.MemberID === '${escapeHtml(m.MemberID)}'))">👤</button>` : '')
         }
       </div>
     </div>
@@ -4325,6 +4327,7 @@ function toggleGalleryUploadBar(forceState) {
 }
 
 
+// === v16 Helpers: 18+ Child/Spouse Gates, Quick Add & Step 2 Quick Join ===
 function getMemberAgeYears(member) {
   if (!member) return null;
   const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
@@ -4350,9 +4353,82 @@ function getMemberAgeYears(member) {
   return age;
 }
 
+function memberHasSpouse(memberId) {
+  if (!memberId || !Array.isArray(allMembers)) return false;
+  const targetId = String(memberId).trim();
+  const me = allMembers.find(m => String(m.MemberID || "").trim() === targetId);
+  const pointsOut = allMembers.some(
+    m => String(m.Role || "").trim().toLowerCase() === "spouse" &&
+         String(m.RelatedToID || "").trim() === targetId
+  );
+  const iAmSpouse = Boolean(
+    me && String(me.Role || "").trim().toLowerCase() === "spouse" &&
+    String(me.RelatedToID || "").trim()
+  );
+  return pointsOut || iAmSpouse;
+}
+
 function canAddChildForMember(member) {
   if (!member) return false;
-  const age = (typeof getMemberAgeYears === "function") ? getMemberAgeYears(member) : null;
+  const age = getMemberAgeYears(member);
   if (age === null) return true;
   return age >= 18;
 }
+
+function canAddSpouseForMember(member) {
+  if (!member) return false;
+  const age = getMemberAgeYears(member);
+  const isAdult = age === null ? true : age >= 18;
+  return isAdult && !memberHasSpouse(member.MemberID);
+}
+
+function openQuickAddRelation(memberId, role) {
+  const profileOverlay = document.getElementById("profile-overlay");
+  if (profileOverlay) profileOverlay.style.display = "none";
+  if (typeof openJoinForm === "function") openJoinForm();
+  if (typeof setRole === "function") setRole(role);
+  const relSelect = document.getElementById("RelatedToID");
+  if (relSelect && memberId) {
+    if (!Array.from(relSelect.options).some(o => o.value === memberId)) {
+      const m = (allMembers || []).find(x => String(x.MemberID) === String(memberId));
+      if (m) {
+        const opt = document.createElement("option");
+        opt.value = m.MemberID;
+        opt.textContent = m.FullName;
+        relSelect.appendChild(opt);
+      }
+    }
+    relSelect.value = memberId;
+  }
+  if (typeof showFormStep === "function") showFormStep(2);
+}
+
+function quickJoinAfterStep2() {
+  if (typeof validateFormStep === "function" && !validateFormStep(2)) return;
+  const submitBtn = document.getElementById("submit-btn");
+  if (submitBtn) submitBtn.click();
+}
+
+(function hookStep2QuickJoinV16() {
+  if (typeof showFormStep !== "function") return;
+  const _orig = showFormStep;
+  showFormStep = function(step) {
+    _orig(step);
+    const nextBtn = document.getElementById("wizard-next-btn");
+    const footer = nextBtn ? nextBtn.parentElement : null;
+    if (!footer) return;
+    let quickBtn = document.getElementById("quick-join-step2-btn");
+    if (!quickBtn) {
+      quickBtn = document.createElement("button");
+      quickBtn.type = "button";
+      quickBtn.id = "quick-join-step2-btn";
+      quickBtn.className = "quick-join-btn";
+      quickBtn.title = "Quick join";
+      quickBtn.setAttribute("aria-label", "Quick join");
+      quickBtn.textContent = "⚡✓";
+      quickBtn.onclick = quickJoinAfterStep2;
+      nextBtn.insertAdjacentElement("afterend", quickBtn);
+    }
+    quickBtn.style.display = Number(step) === 2 ? "inline-flex" : "none";
+  };
+})();
