@@ -1666,30 +1666,6 @@ function openProfile(memberId) {
   html += renderWallNotesSection(m, unreadNoteIds);
   html += `</div>`;
 
-  const safeId = String(m.MemberID || "").replace(/'/g, "\\'");
-  const canSpouse = (typeof canAddSpouseForMember === "function") ? canAddSpouseForMember(m) : true;
-  const isMe = (typeof viewerId !== "undefined" && String(viewerId || "") === String(m.MemberID || ""));
-  const hasLogout = (typeof logoutViewer === "function");
-  const hasRemoveMe = (typeof removeMeFromTree === "function") || (typeof handleRemoveMe === "function");
-  const removeFnName = (typeof removeMeFromTree === "function") ? "removeMeFromTree" : "handleRemoveMe";
-
-  const actionRowHtml = `
-    <div id="profile-actions-row" class="profile-actions-row" role="group" aria-label="Profile actions">
-      <button type="button" class="scrapbook-icon-btn" title="Edit profile" aria-label="Edit profile" onclick="openEditForm('${safeId}')">✏️</button>
-      <button type="button" class="scrapbook-icon-btn" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${safeId}', 'Descendant')">👶+</button>
-      ${canSpouse ? `<button type="button" class="scrapbook-icon-btn" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${safeId}', 'Spouse')">💍+</button>` : ""}
-      ${(isMe && hasLogout) ? `<button type="button" class="scrapbook-icon-btn" title="Logout" aria-label="Logout" onclick="logoutViewer()">🚪</button>` : ""}
-      ${(isMe && hasRemoveMe) ? `<button type="button" class="scrapbook-icon-btn danger" title="Remove me" aria-label="Remove me" onclick="${removeFnName}()">🗑️</button>` : ""}
-    </div>
-  `;
-
-  if (!html.includes('id="profile-actions-row"')) {
-    if (html.includes('<div class="profile-header">')) {
-      html = html.replace('<div class="profile-header">', '<div class="profile-header">' + actionRowHtml);
-    } else {
-      html = actionRowHtml + html;
-    }
-  }
   document.getElementById("profile-drawer-content").innerHTML = html;
   document.getElementById("profile-overlay").style.display = "flex";
 
@@ -4346,80 +4322,4 @@ function toggleGalleryUploadBar(forceState) {
     const selectEl = document.getElementById("GalleryEventSelect");
     if (selectEl && activeGalleryEventId) selectEl.value = activeGalleryEventId;
   }
-}
-
-
-// === v11 Quick-Action & Bidirectional Spouse Guard ===
-function getMemberAgeYears(member) {
-  if (!member) return null;
-  const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
-  const s = String(raw).trim();
-  if (!s) return null;
-  let birthYear = null, birthMonth = 0, birthDay = 1;
-  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) {
-    birthYear = Number(iso[1]); birthMonth = Number(iso[2]) - 1; birthDay = Number(iso[3]);
-  } else if (/^\d{4}$/.test(s)) {
-    birthYear = Number(s);
-  } else {
-    const d = new Date(s);
-    if (!Number.isNaN(d.getTime())) {
-      birthYear = d.getFullYear(); birthMonth = d.getMonth(); birthDay = d.getDate();
-    }
-  }
-  if (!birthYear) return null;
-  const now = new Date();
-  let age = now.getFullYear() - birthYear;
-  const mDiff = now.getMonth() - birthMonth;
-  if (mDiff < 0 || (mDiff === 0 && now.getDate() < birthDay)) age--;
-  return age;
-}
-
-function memberHasSpouse(memberId) {
-  if (!memberId || !Array.isArray(allMembers)) return false;
-  const targetId = String(memberId).trim();
-  const me = allMembers.find(m => String(m.MemberID || "").trim() === targetId);
-  const pointsOut = allMembers.some(
-    m => String(m.Role || "").trim().toLowerCase() === "spouse" &&
-         String(m.RelatedToID || "").trim() === targetId
-  );
-  const iAmSpouse = Boolean(
-    me && String(me.Role || "").trim().toLowerCase() === "spouse" &&
-    String(me.RelatedToID || "").trim()
-  );
-  return pointsOut || iAmSpouse;
-}
-
-function canAddSpouseForMember(member) {
-  if (!member) return false;
-  const age = getMemberAgeYears(member);
-  const isAdult = age === null ? true : age >= 18;
-  return isAdult && !memberHasSpouse(member.MemberID);
-}
-
-function openQuickAddRelation(memberId, role) {
-  const profileOverlay = document.getElementById("profile-overlay");
-  if (profileOverlay) profileOverlay.style.display = "none";
-  if (typeof openJoinForm === "function") openJoinForm();
-  if (typeof setRole === "function") setRole(role);
-  const relSelect = document.getElementById("RelatedToID");
-  if (relSelect && memberId) {
-    if (!Array.from(relSelect.options).some(o => o.value === memberId)) {
-      const m = (allMembers || []).find(x => String(x.MemberID) === String(memberId));
-      if (m) {
-        const opt = document.createElement("option");
-        opt.value = m.MemberID;
-        opt.textContent = m.FullName;
-        relSelect.appendChild(opt);
-      }
-    }
-    relSelect.value = memberId;
-  }
-  if (typeof showFormStep === "function") showFormStep(2);
-}
-
-function quickJoinAfterStep2() {
-  if (typeof validateFormStep === "function" && !validateFormStep(2)) return;
-  const submitBtn = document.getElementById("submit-btn");
-  if (submitBtn) submitBtn.click();
 }
