@@ -2702,16 +2702,3 @@ html {
   border-color: #f0c94b;
   transform: translateY(-1px);
 }
-.quick-join-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 8px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(212, 175, 55, 0.55);
-  background: rgba(212, 175, 55, 0.18);
-  color: #fff3c4;
-  font-weight: 600;
-  cursor: pointer;
-}
