@@ -1664,16 +1664,6 @@ function openProfile(memberId) {
 
   const unreadNoteIds = new Set(getUnreadNotesForMember(m.MemberID).map(n => n.NoteID));
   html += renderWallNotesSection(m, unreadNoteIds);
-  
-  const quickActionBar = (() => {
-    const safeId = String(m.MemberID).replace(/'/g, "\\'");
-    const addChildBtn = `<button type="button" class="scrapbook-icon-btn" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${safeId}', 'Descendant')">👶+</button>`;
-    const addSpouseBtn = (typeof canAddSpouseForMember === "function" && canAddSpouseForMember(m))
-      ? `<button type="button" class="scrapbook-icon-btn" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${safeId}', 'Spouse')">💍+</button>`
-      : "";
-    return `<div class="scrapbook-quick-actions" style="margin:10px 0 6px;">${addChildBtn}${addSpouseBtn}</div>`;
-  })();
-  html = html.replace('</div>', quickActionBar + '</div>', 1);
   html += `</div>`;
 
   document.getElementById("profile-drawer-content").innerHTML = html;
@@ -4334,6 +4324,8 @@ function toggleGalleryUploadBar(forceState) {
   }
 }
 
+
+// === Bidirectional Spouse & Age Guard Fix (v9) ===
 function getMemberAgeYears(member) {
   if (!member) return null;
   const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
@@ -4361,7 +4353,17 @@ function getMemberAgeYears(member) {
 
 function memberHasSpouse(memberId) {
   if (!memberId || !Array.isArray(allMembers)) return false;
-  return allMembers.some(m => m.Role === "Spouse" && m.RelatedToID === memberId);
+  const targetId = String(memberId).trim();
+  const me = allMembers.find(m => String(m.MemberID || "").trim() === targetId);
+  const pointsOut = allMembers.some(
+    m => String(m.Role || "").trim().toLowerCase() === "spouse" &&
+         String(m.RelatedToID || "").trim() === targetId
+  );
+  const iAmSpouse = Boolean(
+    me && String(me.Role || "").trim().toLowerCase() === "spouse" &&
+    String(me.RelatedToID || "").trim()
+  );
+  return pointsOut || iAmSpouse;
 }
 
 function canAddSpouseForMember(member) {
@@ -4370,53 +4372,3 @@ function canAddSpouseForMember(member) {
   const isAdult = age === null ? true : age >= 18;
   return isAdult && !memberHasSpouse(member.MemberID);
 }
-
-function openQuickAddRelation(memberId, role) {
-  document.getElementById("profile-overlay").style.display = "none";
-  if (typeof openJoinForm === "function") openJoinForm();
-  if (typeof setRole === "function") setRole(role);
-  const relSelect = document.getElementById("RelatedToID");
-  if (relSelect && memberId) {
-    if (!Array.from(relSelect.options).some(o => o.value === memberId)) {
-      const m = (allMembers || []).find(x => x.MemberID === memberId);
-      if (m) {
-        const opt = document.createElement("option");
-        opt.value = m.MemberID;
-        opt.textContent = m.FullName;
-        relSelect.appendChild(opt);
-      }
-    }
-    relSelect.value = memberId;
-  }
-  if (typeof showFormStep === "function") showFormStep(2);
-}
-
-function quickJoinAfterStep2() {
-  if (typeof validateFormStep === "function" && !validateFormStep(2)) return;
-  const submitBtn = document.getElementById("submit-btn");
-  if (submitBtn) submitBtn.click();
-}
-
-(function hookWizardQuickJoinV8() {
-  if (typeof showFormStep !== "function") return;
-  const _orig = showFormStep;
-  showFormStep = function(step) {
-    _orig(step);
-    const nextBtn = document.getElementById("wizard-next-btn");
-    const footer = nextBtn ? nextBtn.parentElement : null;
-    if (!footer) return;
-    let quickBtn = document.getElementById("quick-join-step2-btn");
-    if (!quickBtn) {
-      quickBtn = document.createElement("button");
-      quickBtn.type = "button";
-      quickBtn.id = "quick-join-step2-btn";
-      quickBtn.className = "quick-join-btn";
-      quickBtn.title = "Quick join";
-      quickBtn.setAttribute("aria-label", "Quick join");
-      quickBtn.textContent = "⚡✓";
-      quickBtn.onclick = quickJoinAfterStep2;
-      nextBtn.insertAdjacentElement("afterend", quickBtn);
-    }
-    quickBtn.style.display = Number(step) === 2 ? "inline-flex" : "none";
-  };
-})();
