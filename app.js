@@ -1624,8 +1624,8 @@ function openProfile(memberId) {
         ${!deceased && m.Phone ? `<a href="tel:${escapeHtml(m.Phone)}" class="action-pill icon-only-pill" title="Call" aria-label="Call">📞</a><a href="sms:${escapeHtml(m.Phone)}" class="action-pill icon-only-pill" title="SMS" aria-label="SMS">💬</a>` : ''}
         ${!deceased && m.Email ? `<a href="mailto:${escapeHtml(m.Email)}" class="action-pill icon-only-pill" title="Email" aria-label="Email">✉️</a>` : ''}
         ${canEdit ? `<button type="button" class="action-pill icon-only-pill" title="Edit Profile" aria-label="Edit Profile" onclick="openEditForm('${escapeHtml(m.MemberID)}')">✏️</button>` : ''}
-        ${(!deceased && canAddChildForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Descendant')">👶+</button>` : ''}
-        ${(!deceased && canAddSpouseForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Spouse')">💍+</button>` : ''}
+        ${(!deceased && (hasAdminAccess || isMe) && canAddChildForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a child" aria-label="Add a child" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Descendant')">👶+</button>` : ''}
+        ${(!deceased && (hasAdminAccess || isMe) && canAddSpouseForMember(m)) ? `<button type="button" class="action-pill icon-only-pill" title="Add a spouse" aria-label="Add a spouse" onclick="openQuickAddRelation('${escapeHtml(m.MemberID)}', 'Spouse')">💍+</button>` : ''}
         ${
           hasAdminAccess
             ? `<button type="button" class="action-pill icon-only-pill" style="background:#fee2e2; color:#991b1b;" title="Delete Entry" aria-label="Delete Entry" onclick="deleteMember('${escapeHtml(m.MemberID)}', false)">🗑️</button>`
@@ -4382,6 +4382,20 @@ function canAddSpouseForMember(member) {
 }
 
 function openQuickAddRelation(memberId, role) {
+  const isAdminNow = Boolean(
+    (typeof isAdmin !== "undefined" && isAdmin) ||
+    (typeof adminToken !== "undefined" && adminToken)
+  );
+  const currentViewerId = (typeof viewerId !== "undefined" && viewerId)
+    ? String(viewerId).trim()
+    : (typeof loggedInMemberId !== "undefined" && loggedInMemberId ? String(loggedInMemberId).trim() : "");
+  const isSelfNow = Boolean(currentViewerId && String(memberId || "").trim() === currentViewerId);
+  if (!isAdminNow && !isSelfNow) {
+    if (typeof showToast === "function") {
+      showToast("Only the logged-in member or Admin can add relatives here.");
+    }
+    return;
+  }
   const profileOverlay = document.getElementById("profile-overlay");
   if (profileOverlay) profileOverlay.style.display = "none";
   if (typeof openJoinForm === "function") openJoinForm();
