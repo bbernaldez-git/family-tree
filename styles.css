@@ -2872,3 +2872,73 @@ body[data-theme="dark"] .primober-loader,
   border-radius: 999px;
   font-size: 1rem;
 }
+
+
+/* === v19 Compact Loader & Scrollable Space === */
+#primober-loader.primober-loader--compact,
+.primober-loader {
+  padding: 10px 14px;
+}
+
+.primober-loader-card {
+  max-width: 260px;
+  padding: 14px 16px;
+  border-radius: 14px;
+}
+
+.primober-loader-crest {
+  width: 36px;
+  height: 36px;
+  margin: 0 auto 6px;
+}
+
+.crest-leaf {
+  font-size: 1.05rem;
+}
+
+.primober-loader-title {
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  margin-bottom: 3px;
+}
+
+.primober-loader-stage {
+  font-size: 0.78rem;
+  margin-bottom: 8px;
+}
+
+.primober-progress-track {
+  height: 5px;
+}
+
+.primober-loader-meta {
+  font-size: 0.7rem;
+  margin-top: 5px;
+}
+
+.primober-loader-steps {
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.loader-step {
+  font-size: 0.66rem;
+  padding: 2px 7px;
+}
+
+.profile-hero-actions {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+.profile-hero-actions .icon-only-pill {
+  flex: 0 0 auto;
+  min-width: 34px;
+  width: 34px;
+  height: 34px;
+  font-size: 0.9rem;
+}
