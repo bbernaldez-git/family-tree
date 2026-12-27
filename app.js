@@ -4323,3 +4323,105 @@ function toggleGalleryUploadBar(forceState) {
     if (selectEl && activeGalleryEventId) selectEl.value = activeGalleryEventId;
   }
 }
+
+
+function getMemberAgeYears(member) {
+  if (!member) return null;
+  const raw = member.BirthDate || member.birthDate || member.BirthYear || member.birthYear || "";
+  const s = String(raw).trim();
+  if (!s) return null;
+  let birthYear = null;
+  let birthMonth = 0;
+  let birthDay = 1;
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    birthYear = Number(iso[1]);
+    birthMonth = Number(iso[2]) - 1;
+    birthDay = Number(iso[3]);
+  } else if (/^\d{4}$/.test(s)) {
+    birthYear = Number(s);
+  } else {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      birthYear = d.getFullYear();
+      birthMonth = d.getMonth();
+      birthDay = d.getDate();
+    }
+  }
+  if (!birthYear) return null;
+  const now = new Date();
+  let age = now.getFullYear() - birthYear;
+  const mDiff = now.getMonth() - birthMonth;
+  if (mDiff < 0 || (mDiff === 0 && now.getDate() < birthDay)) age--;
+  return age;
+}
+
+function memberHasSpouse(memberId) {
+  if (!memberId || !Array.isArray(allMembers)) return false;
+  return allMembers.some(m => m.Role === "Spouse" && m.RelatedToID === memberId);
+}
+
+function canAddSpouseForMember(member) {
+  if (!member) return false;
+  const age = getMemberAgeYears(member);
+  const isAdult = age === null ? true : age >= 18;
+  return isAdult && !memberHasSpouse(member.MemberID);
+}
+
+function openQuickAddRelation(memberId, role) {
+  if (typeof openJoinForm === "function") openJoinForm();
+  if (typeof setRole === "function") setRole(role);
+  const relSelect = document.getElementById("RelatedToID");
+  if (relSelect && memberId) {
+    if (!Array.from(relSelect.options).some(o => o.value === memberId)) {
+      const m = (allMembers || []).find(x => x.MemberID === memberId);
+      if (m) {
+        const opt = document.createElement("option");
+        opt.value = m.MemberID;
+        opt.textContent = m.FullName;
+        relSelect.appendChild(opt);
+      }
+    }
+    relSelect.value = memberId;
+  }
+  if (typeof showFormStep === "function") showFormStep(2);
+}
+
+function quickJoinAfterStep2() {
+  if (typeof validateFormStep === "function" && !validateFormStep(2)) return;
+  const submitBtn = document.getElementById("submit-btn");
+  if (submitBtn) submitBtn.click();
+}
+
+function renderScrapbookQuickActionsHtml(member) {
+  if (!member) return "";
+  const childBtn = `<button type="button" class="scrapbook-icon-btn" title="Add child" aria-label="Add child" onclick="openQuickAddRelation('${member.MemberID}', 'Descendant')">👶+</button>`;
+  const spouseBtn = canAddSpouseForMember(member)
+    ? `<button type="button" class="scrapbook-icon-btn" title="Add spouse" aria-label="Add spouse" onclick="openQuickAddRelation('${member.MemberID}', 'Spouse')">💍+</button>`
+    : "";
+  return `<div class="scrapbook-quick-actions">${childBtn}${spouseBtn}</div>`;
+}
+
+(function hookWizardQuickJoin() {
+  if (typeof showFormStep !== "function") return;
+  const _origShowFormStep = showFormStep;
+  showFormStep = function(step) {
+    _origShowFormStep(step);
+    const nextBtn = document.getElementById("wizard-next-btn");
+    const footer = nextBtn ? nextBtn.parentElement : null;
+    if (!footer) return;
+    let quickBtn = document.getElementById("quick-join-step2-btn");
+    if (!quickBtn) {
+      quickBtn = document.createElement("button");
+      quickBtn.type = "button";
+      quickBtn.id = "quick-join-step2-btn";
+      quickBtn.className = "quick-join-btn";
+      quickBtn.title = "Quick join";
+      quickBtn.setAttribute("aria-label", "Quick join");
+      quickBtn.textContent = "⚡✓";
+      quickBtn.onclick = quickJoinAfterStep2;
+      nextBtn.insertAdjacentElement("afterend", quickBtn);
+    }
+    quickBtn.style.display = Number(step) === 2 ? "inline-flex" : "none";
+  };
+})();
