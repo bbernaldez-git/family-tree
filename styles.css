@@ -3167,3 +3167,46 @@ body[data-theme="dark"] .bottom-nav-btn.is-active,
     text-overflow: ellipsis;
   }
 }
+
+
+/* === v23 Trivia Modal Alignment & Auto-Close Modals on Menu Click === */
+.game-modal,
+.trivia-modal,
+#game-overlay .modal-card,
+#game-overlay .game-card,
+[id*="game"] .modal,
+[id*="trivia"] .modal {
+  text-align: center;
+  max-width: min(560px, 92vw);
+}
+
+.game-question,
+.trivia-question,
+.game-prompt,
+#game-question,
+#game-overlay p,
+#game-overlay .round-subtitle {
+  text-align: center !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  max-width: 44ch;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.game-clues,
+.trivia-clues,
+#game-clues {
+  text-align: left;
+  margin: 12px auto;
+  max-width: 42ch;
+}
+
+.game-options,
+.trivia-options,
+#game-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
