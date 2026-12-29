@@ -3480,3 +3480,5 @@ body[data-theme="dark"] .bottom-nav-btn.is-active,
     padding: 18px 14px;
   }
 }
+
+.qr-actions-row { display: none !important; }
