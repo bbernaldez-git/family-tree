@@ -4545,3 +4545,25 @@ document.addEventListener("keydown", function(e) {
     closeUserGuideModal();
   }
 });
+
+
+// === v22 Bottom Navigation Active State Sync ===
+function syncBottomNavActive(viewName) {
+  const isGallery = String(viewName || "").toLowerCase() === "gallery";
+  const treeBtn = document.getElementById("bottom-tab-tree-btn");
+  const galleryBtn = document.getElementById("bottom-tab-gallery-btn");
+  if (treeBtn) treeBtn.classList.toggle("is-active", !isGallery);
+  if (galleryBtn) galleryBtn.classList.toggle("is-active", isGallery);
+}
+
+(function hookBottomNavViewSwitch() {
+  if (typeof switchPrimaryView === "function" && !switchPrimaryView.__bottomNavWrapped) {
+    const _origSwitch = switchPrimaryView;
+    switchPrimaryView = function(viewName, ...rest) {
+      const out = _origSwitch.apply(this, [viewName, ...rest]);
+      syncBottomNavActive(viewName);
+      return out;
+    };
+    switchPrimaryView.__bottomNavWrapped = true;
+  }
+})();
