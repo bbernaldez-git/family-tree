@@ -2513,14 +2513,71 @@ function resetZoom() {
   applyZoom();
 }
 
+function renderStyledQr(box, text, darkColor) {
+  if (!box) return;
+  box.innerHTML = "";
+  if (typeof QRCode !== "undefined") {
+    new QRCode(box, {
+      text: text,
+      width: 176,
+      height: 176,
+      colorDark: darkColor || "#1f3d28",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.H
+    });
+  }
+}
+
 function openQrModal() {
-  const qrBox = document.getElementById("qrcode-box");
-  qrBox.innerHTML = "";
-  const joinUrl = `${window.location.origin}${window.location.pathname}?action=join`;
-  new QRCode(qrBox, { text: joinUrl, width: 200, height: 200, colorDark: "#2f5233", colorLight: "#ffffff" });
+  const siteUrl = `${window.location.origin}${window.location.pathname}`;
+  const joinUrl = `${siteUrl}?action=join`;
+
+  renderStyledQr(document.getElementById("qrcode-site-box"), siteUrl, "#1f3d28");
+  renderStyledQr(document.getElementById("qrcode-box"), joinUrl, "#2b543b");
+
+  const siteCaption = document.getElementById("qr-site-url");
+  const joinCaption = document.getElementById("qr-join-url");
+  if (siteCaption) siteCaption.textContent = siteUrl;
+  if (joinCaption) joinCaption.textContent = joinUrl;
+
   document.getElementById("qr-overlay").style.display = "flex";
 }
 
+function copyPrimoberUrl(kind, btnEl) {
+  const siteUrl = `${window.location.origin}${window.location.pathname}`;
+  const targetUrl = kind === "join" ? `${siteUrl}?action=join` : siteUrl;
+  const prevLabel = btnEl ? btnEl.textContent : "";
+  const showCopied = () => {
+    if (!btnEl) return;
+    btnEl.textContent = "Copied!";
+    setTimeout(() => { btnEl.textContent = prevLabel || "Copy Link"; }, 1600);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(targetUrl).then(showCopied).catch(showCopied);
+  } else {
+    showCopied();
+  }
+}
+
+function downloadQrPng(boxId, filename) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  const canvas = box.querySelector("canvas");
+  const img = box.querySelector("img");
+  let dataUrl = "";
+  if (canvas && typeof canvas.toDataURL === "function") {
+    dataUrl = canvas.toDataURL("image/png");
+  } else if (img && img.src) {
+    dataUrl = img.src;
+  }
+  if (!dataUrl) return;
+  const link = document.createElement("a");
+  link.href = dataUrl;
+  link.download = filename || "primober-qr.png";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
 function closeOverlay(e, id) {
   if (e.target.id === id) document.getElementById(id).style.display = "none";
 }
