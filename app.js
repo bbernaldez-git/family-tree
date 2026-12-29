@@ -4527,3 +4527,21 @@ function openQuickAddRelation(memberId, role) {
     }, 2500);
   });
 })();
+
+
+// === v21 User Guide Modal Controls ===
+function openUserGuideModal() {
+  const overlay = document.getElementById("user-guide-overlay");
+  if (overlay) overlay.style.display = "flex";
+}
+
+function closeUserGuideModal() {
+  const overlay = document.getElementById("user-guide-overlay");
+  if (overlay) overlay.style.display = "none";
+}
+
+document.addEventListener("keydown", function(e) {
+  if (e.key === "Escape") {
+    closeUserGuideModal();
+  }
+});
