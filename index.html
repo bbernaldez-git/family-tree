@@ -53,6 +53,7 @@
       <button type="button" class="btn-secondary" onclick="openFamilyGame()">🎮 Trivia</button>
       <button type="button" class="btn-secondary" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle light/dark mode" aria-label="Toggle light/dark mode">🌙</button>
       <button type="button" class="btn-secondary" onclick="openQrModal()">📱 QR Code</button>
+      <button type="button" class="btn-secondary" id="guide-menu-btn" onclick="openUserGuideModal()">📖 Guide</button>
       <button type="button" class="btn-primary" onclick="openJoinForm()">+ Join Tree</button>
     </div>
   </header>
@@ -359,6 +360,51 @@
         <button type="button" class="btn-secondary notif-mark-btn" onclick="markAllNotificationsRead()">Mark all read</button>
       </div>
       <div id="notif-list" class="notif-list"></div>
+    </div>
+  </div>
+
+
+  <!-- PRIMOBER Navigation & User Guide Modal (v21) -->
+  <div id="user-guide-overlay" class="guide-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title" onclick="if(event.target===this) closeUserGuideModal();">
+    <div class="guide-modal">
+      <div class="guide-modal-header">
+        <div>
+          <div class="guide-eyebrow">PRIMOBER HELP</div>
+          <h2 id="guide-modal-title">Navigation &amp; User Guide</h2>
+        </div>
+        <button type="button" class="guide-close-btn" aria-label="Close guide" onclick="closeUserGuideModal()">✕</button>
+      </div>
+      <div class="guide-modal-body">
+        <section class="guide-section">
+          <h3>1. Top Header Bar</h3>
+          <ul>
+            <li><strong>Account pill &amp; Logout:</strong> Shows your active signed-in member (such as <em>Marj</em>) and lets you sign out.</li>
+            <li><strong>🌳 Tree / 🖼️ Gallery:</strong> Switch between the interactive hierarchy canvas and shared photos/events.</li>
+            <li><strong>🔔 Notifications:</strong> Open recent family activity updates (such as new members joining).</li>
+            <li><strong>🎮 Trivia:</strong> Play family knowledge prompts.</li>
+            <li><strong>🌙 Theme Toggle:</strong> Switch between light and dark modes.</li>
+            <li><strong>📱 QR Code:</strong> Open a scannable QR code for mobile access.</li>
+            <li><strong>+ Join Tree:</strong> Launch the guided form to add a new relative.</li>
+          </ul>
+        </section>
+        <section class="guide-section">
+          <h3>2. Searching &amp; Reading the Tree</h3>
+          <ul>
+            <li><strong>Search bar:</strong> Filter relatives by full name, nickname, hobby, sport, or occupation.</li>
+            <li><strong>Spouse pairs &amp; badges:</strong> Partners sit side-by-side; badges like <em>Panganay</em>, <em>#2</em>, and <em>Bunso</em> show birth order, while <em>You</em> marks your signed-in card.</li>
+            <li><strong>Branch toggles:</strong> Click pills like <em>Hide (8)</em> or <em>2 children</em> to expand or collapse lines.</li>
+            <li><strong>Pan &amp; zoom:</strong> Drag across open canvas space or use <strong>+</strong>, <strong>100%</strong>, and <strong>−</strong> in the bottom-right corner.</li>
+          </ul>
+        </section>
+        <section class="guide-section">
+          <h3>3. Profiles, Permissions &amp; Adding Relatives</h3>
+          <ul>
+            <li><strong>Profile drawer:</strong> Click any member card to view details, contact links, and icon-only actions.</li>
+            <li><strong>Scoped quick-add (👶+ / 💍+):</strong> Shown only to <strong>Admins</strong> or the <strong>logged-in member</strong> on their own profile (non-deceased, 18+, and no existing spouse for 💍+).</li>
+            <li><strong>Sync &amp; troubleshooting:</strong> Wait for the progress loader to finish syncing to Google Sheets; tap <strong>Retry loading</strong> on timeouts or hard-refresh (<code>Ctrl+Shift+R</code> / <code>Cmd+Shift+R</code>) after updates.</li>
+          </ul>
+        </section>
+      </div>
     </div>
   </div>
 
