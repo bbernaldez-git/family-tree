@@ -4705,3 +4705,8 @@ function syncBottomNavActive(viewName) {
 })();
 
 (function(){ const gv = document.getElementById("gallery-view"); if (gv) gv.style.display = "none"; })();
+
+
+(function removeQrTilesDom(){
+  document.querySelectorAll(".qr-tile, .qr-dual-grid").forEach(el => el.remove());
+})();
