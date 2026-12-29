@@ -3171,17 +3171,32 @@ body[data-theme="dark"] .bottom-nav-btn.is-active,
 
 
 
-/* === v24 Compact Left-Aligned Trivia Modal & Smaller Fonts === */
+
+
+/* === v25 Full-Width Justified Mobile Trivia Question & Compact Fonts === */
 .game-modal,
 .trivia-modal,
 #game-overlay .modal-card,
 #game-overlay .game-card,
+#game-overlay .modal-content,
 [id*="game"] .modal,
 [id*="trivia"] .modal {
-  text-align: left;
+  width: 100%;
   max-width: min(560px, 94vw);
   max-height: 82vh;
   padding: 14px 16px;
+  box-sizing: border-box;
+}
+
+.game-header,
+.trivia-header,
+#game-overlay .game-header,
+#game-overlay .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
 }
 
 .game-modal h2,
@@ -3189,31 +3204,58 @@ body[data-theme="dark"] .bottom-nav-btn.is-active,
 #game-overlay h2 {
   font-size: 1.05rem;
   line-height: 1.2;
-  margin-bottom: 6px;
+  margin: 0 0 6px 0;
 }
 
 .game-question,
 .trivia-question,
 .game-prompt,
 #game-question,
-#game-overlay p,
-#game-overlay .round-subtitle {
-  text-align: left !important;
+#game-overlay .game-question,
+#game-overlay .trivia-question,
+#game-overlay .round-subtitle,
+#game-overlay p {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  flex: 1 1 100% !important;
   margin: 0 0 8px 0 !important;
-  max-width: none !important;
-  font-size: 0.82rem !important;
-  line-height: 1.32 !important;
-  text-wrap: normal !important;
+  padding: 0 !important;
+  font-size: 0.84rem !important;
+  line-height: 1.38 !important;
+  text-align: left !important;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+@media (max-width: 640px) {
+  .game-question,
+  .trivia-question,
+  .game-prompt,
+  #game-question,
+  #game-overlay .game-question,
+  #game-overlay .trivia-question,
+  #game-overlay .round-subtitle,
+  #game-overlay p {
+    text-align: justify !important;
+    text-justify: inter-word;
+    hyphens: auto;
+    font-size: 0.82rem !important;
+    line-height: 1.36 !important;
+  }
 }
 
 .game-clues,
 .trivia-clues,
 #game-clues {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   text-align: left;
   margin: 6px 0 10px 0;
   padding: 8px 10px;
   font-size: 0.78rem;
-  line-height: 1.3;
+  line-height: 1.32;
 }
 
 .game-options,
@@ -3223,6 +3265,7 @@ body[data-theme="dark"] .bottom-nav-btn.is-active,
   flex-direction: column;
   gap: 6px;
   align-items: stretch;
+  width: 100%;
 }
 
 .game-options button,
