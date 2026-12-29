@@ -3482,3 +3482,23 @@ body[data-theme="dark"] .bottom-nav-btn.is-active,
 }
 
 .qr-actions-row { display: none !important; }
+
+
+/* Remove stray large dark rounded box / empty below-canvas gap */
+#gallery-view[style*="display: none"],
+#gallery-view[style*="display:none"] {
+  display: none !important;
+  min-height: 0 !important;
+  height: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.tree-viewport {
+  min-height: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+.gallery-page-view {
+  min-height: auto !important;
+}
