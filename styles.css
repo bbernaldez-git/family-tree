@@ -3031,3 +3031,139 @@ body[data-theme="dark"] .guide-section h3,
   line-height: 1.45;
   color: var(--loader-muted, #4b6858);
 }
+
+
+/* === PRIMOBER Fixed Bottom Navigation Dock (v22) === */
+:root {
+  --bottom-nav-height: 68px;
+}
+
+body {
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 12px);
+}
+
+#tree-canvas,
+.tree-canvas,
+.main-content,
+.gallery-view {
+  padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 16px);
+}
+
+.topbar .header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.primober-bottom-nav {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  max-width: calc(100vw - 20px);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(201, 158, 50, 0.36);
+  box-shadow: 0 12px 32px rgba(19, 49, 34, 0.18);
+  backdrop-filter: blur(12px);
+}
+
+.primober-bottom-nav::-webkit-scrollbar {
+  display: none;
+}
+
+body[data-theme="dark"] .primober-bottom-nav,
+.dark .primober-bottom-nav {
+  background: rgba(16, 42, 29, 0.94);
+  border-color: rgba(224, 184, 75, 0.42);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+}
+
+.bottom-nav-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--loader-ink, #133122);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+body[data-theme="dark"] .bottom-nav-btn,
+.dark .bottom-nav-btn {
+  color: var(--loader-ink, #f3efe2);
+}
+
+.bottom-nav-btn:hover {
+  background: rgba(127, 160, 139, 0.16);
+}
+
+.bottom-nav-btn.is-active {
+  background: rgba(19, 49, 34, 0.12);
+  border-color: rgba(201, 158, 50, 0.45);
+}
+
+body[data-theme="dark"] .bottom-nav-btn.is-active,
+.dark .bottom-nav-btn.is-active {
+  background: rgba(224, 184, 75, 0.18);
+}
+
+.bottom-nav-btn.bottom-nav-cta {
+  background: #133122;
+  color: #fff6dc;
+  border-color: rgba(201, 158, 50, 0.5);
+}
+
+.bottom-nav-btn.bottom-nav-cta:hover {
+  background: #1b4430;
+}
+
+@media (max-width: 640px) {
+  .primober-bottom-nav {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transform: none;
+    max-width: 100vw;
+    width: 100%;
+    justify-content: space-between;
+    border-radius: 18px 18px 0 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    gap: 2px;
+  }
+
+  .bottom-nav-btn {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 4px;
+    font-size: 0.68rem;
+    min-width: 0;
+  }
+
+  .bottom-nav-icon {
+    font-size: 1.05rem;
+    line-height: 1;
+  }
+
+  .bottom-nav-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
