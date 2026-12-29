@@ -4703,3 +4703,5 @@ function syncBottomNavActive(viewName) {
     closeAllPrimoberModals(keepId);
   }, true);
 })();
+
+(function(){ const gv = document.getElementById("gallery-view"); if (gv) gv.style.display = "none"; })();
