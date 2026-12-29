@@ -246,14 +246,50 @@
 
   <!-- QR Share Modal -->
   <div id="qr-overlay" class="overlay" style="display:none;" onclick="closeOverlay(event, 'qr-overlay')">
-    <div class="modal-card qr-card" onclick="event.stopPropagation()">
+    <div class="modal-card qr-card qr-card--restored" onclick="event.stopPropagation()">
       <button type="button" class="close-drawer" onclick="document.getElementById('qr-overlay').style.display='none'">×</button>
       <div class="qr-header">
-        <span class="qr-kicker">PRIMOBER Archive Pass</span>
+        <span class="qr-kicker">PRIMOBER ARCHIVE PASS</span>
         <h2>Share Family QR Codes</h2>
         <p class="modal-sub">Scan to open the family tree or jump directly into the guided join form.</p>
       </div>
-</div>
+      <div class="qr-restored-grid">
+        <div class="qr-restored-tile">
+          <div class="qr-restored-top">
+            <span class="qr-tile-badge">🌳 Site</span>
+            <span class="qr-tile-label">PRIMOBER Tree</span>
+          </div>
+          <div class="qr-restored-frame">
+            <div id="qrcode-site-box" class="qrcode-box"></div>
+            <div class="qr-restored-crest" aria-hidden="true">🌱</div>
+          </div>
+          <div id="qr-site-url" class="qr-url-caption"></div>
+          <div class="qr-tile-actions">
+            <button type="button" class="btn-secondary qr-mini-btn" onclick="copyPrimoberUrl('site', this)">Copy Link</button>
+            <button type="button" class="btn-secondary qr-mini-btn" onclick="downloadQrPng('qrcode-site-box', 'primober-site-qr.png')">Save PNG</button>
+          </div>
+        </div>
+        <div class="qr-restored-tile">
+          <div class="qr-restored-top">
+            <span class="qr-tile-badge">✨ Invite</span>
+            <span class="qr-tile-label">Join Tree Link</span>
+          </div>
+          <div class="qr-restored-frame">
+            <div id="qrcode-box" class="qrcode-box"></div>
+            <div class="qr-restored-crest" aria-hidden="true">+</div>
+          </div>
+          <div id="qr-join-url" class="qr-url-caption"></div>
+          <div class="qr-tile-actions">
+            <button type="button" class="btn-secondary qr-mini-btn" onclick="copyPrimoberUrl('join', this)">Copy Link</button>
+            <button type="button" class="btn-secondary qr-mini-btn" onclick="downloadQrPng('qrcode-box', 'primober-join-qr.png')">Save PNG</button>
+          </div>
+        </div>
+      </div>
+      <div class="qr-restored-footer">
+        <button type="button" class="btn-primary" onclick="document.getElementById('qr-overlay').style.display='none'; openUserGuideModal();">📱 Save as Home Screen Icon Guide</button>
+      </div>
+    </div>
+  </div>
   </div>
               </div>
     </div>
@@ -430,7 +466,7 @@
     </button>
     <button type="button" class="bottom-nav-btn bottom-nav-cta" id="bottom-nav-join-btn" onclick="openJoinForm()">
       <span class="bottom-nav-icon" aria-hidden="true">+</span>
-      <span class="bottom-nav-label">Join</span>
+      <span class="bottom-nav-label">Join Tree</span>
     </button>
   </nav>
 
