@@ -4567,3 +4567,82 @@ function syncBottomNavActive(viewName) {
     switchPrimaryView.__bottomNavWrapped = true;
   }
 })();
+
+
+// === v23 Close Previous Modals/Drawers When Navigating via Menu ===
+(function initPrimoberModalCoordinator() {
+  function closeAllPrimoberModals(exceptId) {
+    const selectors = [
+      "#user-guide-overlay",
+      "#qr-overlay",
+      "#qr-modal",
+      "#game-overlay",
+      "#trivia-overlay",
+      "#join-overlay",
+      "#join-modal",
+      "#profile-overlay",
+      "#notification-drawer",
+      "#notifications-drawer",
+      "#notif-drawer",
+      "#login-overlay",
+      "#login-modal"
+    ];
+    selectors.forEach((sel) => {
+      document.querySelectorAll(sel).forEach((el) => {
+        if (!el || el.id === exceptId) return;
+        el.classList.remove("open", "is-open", "active", "show");
+        if (el.style) {
+          el.style.display = "none";
+        }
+      });
+    });
+    if (typeof closeNotificationDrawer === "function" && exceptId !== "notification-drawer") {
+      try { closeNotificationDrawer(); } catch (_) {}
+    }
+  }
+
+  window.closeAllPrimoberModals = closeAllPrimoberModals;
+
+  function wrapGlobalModalFn(fnName, targetOverlayId) {
+    const fn = window[fnName];
+    if (typeof fn !== "function" || fn.__v23Wrapped) return;
+    const wrapped = function(...args) {
+      closeAllPrimoberModals(targetOverlayId);
+      return fn.apply(this, args);
+    };
+    wrapped.__v23Wrapped = true;
+    window[fnName] = wrapped;
+  }
+
+  function applyWrappers() {
+    wrapGlobalModalFn("openFamilyGame", "game-overlay");
+    wrapGlobalModalFn("openTrivia", "trivia-overlay");
+    wrapGlobalModalFn("openQrModal", "qr-overlay");
+    wrapGlobalModalFn("openUserGuideModal", "user-guide-overlay");
+    wrapGlobalModalFn("openJoinForm", "join-overlay");
+    wrapGlobalModalFn("openProfile", "profile-overlay");
+    wrapGlobalModalFn("openLoginModal", "login-overlay");
+    wrapGlobalModalFn("toggleNotificationDrawer", "notification-drawer");
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applyWrappers);
+  } else {
+    applyWrappers();
+  }
+  setTimeout(applyWrappers, 300);
+
+  // Also intercept bottom-nav and header-actions clicks so any inline/delegated handlers close previous modals first
+  document.addEventListener("click", function(e) {
+    const trigger = e.target.closest("#primober-bottom-nav button, #primober-bottom-nav a, .header-actions button");
+    if (!trigger) return;
+    const id = trigger.id || "";
+    let keepId = null;
+    if (id.includes("trivia")) keepId = "game-overlay";
+    else if (id.includes("qr")) keepId = "qr-overlay";
+    else if (id.includes("guide")) keepId = "user-guide-overlay";
+    else if (id.includes("join")) keepId = "join-overlay";
+    else if (id.includes("notif")) keepId = "notification-drawer";
+    closeAllPrimoberModals(keepId);
+  }, true);
+})();
